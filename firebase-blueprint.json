@@ -1,0 +1,200 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private fitness and biometric profile for a single user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated user UID." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "fitnessGoal": { "type": "string", "enum": ["HYPERTROPHY", "STRENGTH", "FAT_LOSS", "ENDURANCE", "MONARCH_BALANCE"] },
+        "targetBodyZones": { "type": "array", "description": "Selected target muscle groups." },
+        "restingHeartRate": { "type": "integer", "description": "Resting heart rate in BPM." },
+        "hrvMs": { "type": "integer", "description": "Heart rate variability in milliseconds." },
+        "sleepHours": { "type": "number", "description": "Last night sleep duration in hours." },
+        "fatiguePercent": { "type": "integer", "description": "Subjective fatigue percentage 0-100." },
+        "bodyWeightKg": { "type": "number", "description": "Body weight in kilograms." },
+        "heightCm": { "type": "number", "description": "Height in centimeters." },
+        "age": { "type": "integer", "description": "User age in years." },
+        "bodyType": { "type": "string", "enum": ["TOO_MUCH_FATTY", "FATTY", "MEDIUM", "SKINNY", "TOO_SKINNY"], "description": "User selected body type category." },
+        "onboardingCompleted": { "type": "boolean", "description": "Whether first-time body profile selection was completed." },
+        "dailySteps": { "type": "integer", "description": "Daily step count." },
+        "sorenessLevel": { "type": "integer", "description": "Muscle soreness scale 1-10." },
+        "activeGuildId": { "type": "string", "description": "Active accountability guild ID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "fitnessGoal", "targetBodyZones", "restingHeartRate", "hrvMs", "sleepHours", "fatiguePercent", "bodyWeightKg", "dailySteps", "sorenessLevel", "createdAt", "updatedAt"]
+    },
+    "WorkoutLog": {
+      "title": "WorkoutLog",
+      "description": "Logged body-targeted workout session.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "bodyZone": { "type": "string", "enum": ["CHEST", "BACK", "SHOULDERS", "ARMS", "CORE", "LEGS", "CARDIO", "FULL_BODY"] },
+        "rankDifficulty": { "type": "string", "enum": ["E", "D", "C", "B", "A", "S"] },
+        "durationMinutes": { "type": "integer" },
+        "totalVolumeKg": { "type": "number" },
+        "setsCompleted": { "type": "integer" },
+        "repsCompleted": { "type": "integer" },
+        "xpEarned": { "type": "integer" },
+        "rpe": { "type": "integer" },
+        "dateKey": { "type": "string", "description": "YYYY-MM-DD local date." },
+        "exercisesSummary": { "type": "string" },
+        "aiAdjusted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "bodyZone", "rankDifficulty", "durationMinutes", "totalVolumeKg", "setsCompleted", "repsCompleted", "xpEarned", "rpe", "dateKey", "aiAdjusted", "createdAt", "updatedAt"]
+    },
+    "DailyRoutine": {
+      "title": "DailyRoutine",
+      "description": "User daily life schedule item for compliance tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "scheduledTime": { "type": "string" },
+        "category": { "type": "string", "enum": ["FITNESS", "NUTRITION", "RECOVERY", "FOCUS", "HABIT"] },
+        "targetBodyZone": { "type": "string" },
+        "xpReward": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "lastCompletedDate": { "type": "string" },
+        "streakCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "scheduledTime", "category", "xpReward", "active", "streakCount", "createdAt", "updatedAt"]
+    },
+    "DailyActivityLog": {
+      "title": "DailyActivityLog",
+      "description": "Daily aggregate activity record for the interactive heatmap.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "workoutsCount": { "type": "integer" },
+        "routinesCompleted": { "type": "integer" },
+        "routinesTotal": { "type": "integer" },
+        "compliancePercent": { "type": "integer" },
+        "xpEarned": { "type": "integer" },
+        "intensityLevel": { "type": "integer" },
+        "bodyZonesTrained": { "type": "array" },
+        "readinessScore": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dateKey", "workoutsCount", "routinesCompleted", "routinesTotal", "compliancePercent", "xpEarned", "intensityLevel", "bodyZonesTrained", "createdAt", "updatedAt"]
+    },
+    "HunterProfile": {
+      "title": "HunterProfile",
+      "description": "Public non-PII competitive ranking and accountability profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "hunterName": { "type": "string" },
+        "rankTier": { "type": "string", "enum": ["E", "D", "C", "B", "A", "S", "MONARCH"] },
+        "level": { "type": "integer" },
+        "totalXp": { "type": "integer" },
+        "complianceRate": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "weeklyWorkouts": { "type": "integer" },
+        "strStat": { "type": "integer" },
+        "agiStat": { "type": "integer" },
+        "vitStat": { "type": "integer" },
+        "endStat": { "type": "integer" },
+        "disStat": { "type": "integer" },
+        "guildId": { "type": "string" },
+        "boostsReceived": { "type": "integer" },
+        "lastActiveDate": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "hunterName", "rankTier", "level", "totalXp", "complianceRate", "streakDays", "weeklyWorkouts", "strStat", "agiStat", "vitStat", "endStat", "disStat", "boostsReceived", "visibility", "createdAt", "updatedAt"]
+    },
+    "Guild": {
+      "title": "Guild",
+      "description": "Shared social accountability squad.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "leaderId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "focusGoal": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "INVITE_ONLY"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "inviteCode", "leaderId", "memberUids", "focusGoal", "visibility", "createdAt", "updatedAt"]
+    },
+    "GuildInvite": {
+      "title": "GuildInvite",
+      "description": "Invite code lookup mapping to a guild.",
+      "type": "object",
+      "properties": {
+        "guildId": { "type": "string" },
+        "leaderId": { "type": "string" },
+        "guildName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["guildId", "leaderId", "guildName", "createdAt"]
+    },
+    "AccountabilityEvent": {
+      "title": "AccountabilityEvent",
+      "description": "Shared compliance or workout check-in event inside a guild.",
+      "type": "object",
+      "properties": {
+        "guildId": { "type": "string" },
+        "userId": { "type": "string" },
+        "hunterName": { "type": "string" },
+        "rankTier": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["WORKOUT", "ROUTINE_CLEAR", "RANK_UP", "CHECKIN"] },
+        "summary": { "type": "string" },
+        "xpEarned": { "type": "integer" },
+        "compliancePercent": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "SQUAD"] },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["guildId", "userId", "hunterName", "rankTier", "eventType", "summary", "xpEarned", "compliancePercent", "visibility", "memberUids", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user biometric and fitness profile."
+    },
+    "/users/{userId}/workouts/{workoutId}": {
+      "schema": { "$ref": "#/entities/WorkoutLog" },
+      "description": "User body-targeted workout sessions."
+    },
+    "/users/{userId}/routines/{routineId}": {
+      "schema": { "$ref": "#/entities/DailyRoutine" },
+      "description": "User daily life schedule and compliance items."
+    },
+    "/users/{userId}/daily_logs/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyActivityLog" },
+      "description": "Daily aggregate activity logs powering the interactive heatmap."
+    },
+    "/hunters/{hunterId}": {
+      "schema": { "$ref": "#/entities/HunterProfile" },
+      "description": "Public competitive ranking profile without PII."
+    },
+    "/guilds/{guildId}": {
+      "schema": { "$ref": "#/entities/Guild" },
+      "description": "Social accountability guilds."
+    },
+    "/guild_invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/GuildInvite" },
+      "description": "Direct invite-code lookup documents."
+    },
+    "/accountability_feed/{eventId}": {
+      "schema": { "$ref": "#/entities/AccountabilityEvent" },
+      "description": "Shared squad accountability check-in feed."
+    }
+  }
+}

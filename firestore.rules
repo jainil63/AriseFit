@@ -1,0 +1,429 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+             data.fitnessGoal in ['HYPERTROPHY', 'STRENGTH', 'FAT_LOSS', 'ENDURANCE', 'MONARCH_BALANCE'] &&
+             isValidStringList(data.targetBodyZones, 8) &&
+             data.restingHeartRate is int && data.restingHeartRate >= 30 && data.restingHeartRate <= 220 &&
+             data.hrvMs is int && data.hrvMs >= 5 && data.hrvMs <= 250 &&
+             data.sleepHours is number && data.sleepHours >= 0.0 && data.sleepHours <= 24.0 &&
+             data.fatiguePercent is int && data.fatiguePercent >= 0 && data.fatiguePercent <= 100 &&
+             data.bodyWeightKg is number && data.bodyWeightKg >= 25.0 && data.bodyWeightKg <= 350.0 &&
+             (!('heightCm' in data) || (data.heightCm is number && data.heightCm >= 100.0 && data.heightCm <= 250.0)) &&
+             (!('age' in data) || (data.age is int && data.age >= 13 && data.age <= 100)) &&
+             (!('bodyType' in data) || data.bodyType in ['TOO_MUCH_FATTY', 'FATTY', 'MEDIUM', 'SKINNY', 'TOO_SKINNY']) &&
+             (!('onboardingCompleted' in data) || data.onboardingCompleted is bool) &&
+             data.dailySteps is int && data.dailySteps >= 0 && data.dailySteps <= 150000 &&
+             data.sorenessLevel is int && data.sorenessLevel >= 1 && data.sorenessLevel <= 10 &&
+             (!('activeGuildId' in data) || (data.activeGuildId is string && data.activeGuildId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWorkoutLog(data, ownerUid) {
+      return data.userId is string && data.userId == ownerUid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.bodyZone in ['CHEST', 'BACK', 'SHOULDERS', 'ARMS', 'CORE', 'LEGS', 'CARDIO', 'FULL_BODY'] &&
+             data.rankDifficulty in ['E', 'D', 'C', 'B', 'A', 'S'] &&
+             data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 600 &&
+             data.totalVolumeKg is number && data.totalVolumeKg >= 0.0 && data.totalVolumeKg <= 200000.0 &&
+             data.setsCompleted is int && data.setsCompleted >= 1 && data.setsCompleted <= 100 &&
+             data.repsCompleted is int && data.repsCompleted >= 1 && data.repsCompleted <= 2000 &&
+             data.xpEarned is int && data.xpEarned >= 1 && data.xpEarned <= 10000 &&
+             data.rpe is int && data.rpe >= 1 && data.rpe <= 10 &&
+             data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             (!('exercisesSummary' in data) || (data.exercisesSummary is string && data.exercisesSummary.size() <= 300)) &&
+             data.aiAdjusted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDailyRoutine(data, ownerUid) {
+      return data.userId is string && data.userId == ownerUid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.scheduledTime is string && data.scheduledTime.size() >= 4 && data.scheduledTime.size() <= 10 &&
+             data.category in ['FITNESS', 'NUTRITION', 'RECOVERY', 'FOCUS', 'HABIT'] &&
+             (!('targetBodyZone' in data) || (data.targetBodyZone is string && data.targetBodyZone.size() <= 20)) &&
+             data.xpReward is int && data.xpReward >= 5 && data.xpReward <= 500 &&
+             data.active is bool &&
+             (!('lastCompletedDate' in data) || (data.lastCompletedDate is string && data.lastCompletedDate.size() == 10)) &&
+             data.streakCount is int && data.streakCount >= 0 && data.streakCount <= 10000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDailyActivityLog(data, ownerUid, dateKey) {
+      return data.userId is string && data.userId == ownerUid &&
+             data.dateKey is string && data.dateKey == dateKey &&
+             data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.workoutsCount is int && data.workoutsCount >= 0 && data.workoutsCount <= 50 &&
+             data.routinesCompleted is int && data.routinesCompleted >= 0 && data.routinesCompleted <= 100 &&
+             data.routinesTotal is int && data.routinesTotal >= 0 && data.routinesTotal <= 100 &&
+             data.compliancePercent is int && data.compliancePercent >= 0 && data.compliancePercent <= 100 &&
+             data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 50000 &&
+             data.intensityLevel is int && data.intensityLevel >= 0 && data.intensityLevel <= 4 &&
+             isValidStringList(data.bodyZonesTrained, 10) &&
+             (!('readinessScore' in data) || (data.readinessScore is int && data.readinessScore >= 0 && data.readinessScore <= 100)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidHunterProfile(data, hunterId) {
+      return data.userId is string && data.userId == hunterId &&
+             data.hunterName is string && data.hunterName.size() >= 2 && data.hunterName.size() <= 30 &&
+             data.rankTier in ['E', 'D', 'C', 'B', 'A', 'S', 'MONARCH'] &&
+             data.level is int && data.level >= 1 && data.level <= 999 &&
+             data.totalXp is int && data.totalXp >= 0 && data.totalXp <= 100000000 &&
+             data.complianceRate is int && data.complianceRate >= 0 && data.complianceRate <= 100 &&
+             data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
+             data.weeklyWorkouts is int && data.weeklyWorkouts >= 0 && data.weeklyWorkouts <= 200 &&
+             data.strStat is int && data.strStat >= 1 && data.strStat <= 999 &&
+             data.agiStat is int && data.agiStat >= 1 && data.agiStat <= 999 &&
+             data.vitStat is int && data.vitStat >= 1 && data.vitStat <= 999 &&
+             data.endStat is int && data.endStat >= 1 && data.endStat <= 999 &&
+             data.disStat is int && data.disStat >= 1 && data.disStat <= 999 &&
+             (!('guildId' in data) || (data.guildId is string && data.guildId.size() <= 128)) &&
+             data.boostsReceived is int && data.boostsReceived >= 0 && data.boostsReceived <= 1000000 &&
+             (!('lastActiveDate' in data) || (data.lastActiveDate is string && data.lastActiveDate.size() == 10)) &&
+             data.visibility == 'PUBLIC' &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidGuild(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 40 &&
+             data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 12 &&
+             data.inviteCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.leaderId is string && data.leaderId.size() >= 1 && data.leaderId.size() <= 128 &&
+             isValidStringList(data.memberUids, 50) && data.memberUids.size() >= 1 &&
+             data.focusGoal is string && data.focusGoal.size() >= 2 && data.focusGoal.size() <= 40 &&
+             data.visibility in ['PUBLIC', 'INVITE_ONLY'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidGuildInvite(data) {
+      return data.guildId is string && isValidId(data.guildId) &&
+             data.leaderId is string && data.leaderId == request.auth.uid &&
+             data.guildName is string && data.guildName.size() >= 2 && data.guildName.size() <= 40 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAccountabilityEvent(data) {
+      return data.guildId is string && isValidId(data.guildId) &&
+             data.userId is string && data.userId == request.auth.uid &&
+             data.hunterName is string && data.hunterName.size() >= 2 && data.hunterName.size() <= 30 &&
+             data.rankTier in ['E', 'D', 'C', 'B', 'A', 'S', 'MONARCH'] &&
+             data.eventType in ['WORKOUT', 'ROUTINE_CLEAR', 'RANK_UP', 'CHECKIN'] &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 200 &&
+             data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 50000 &&
+             data.compliancePercent is int && data.compliancePercent >= 0 && data.compliancePercent <= 100 &&
+             data.visibility in ['PUBLIC', 'SQUAD'] &&
+             isValidStringList(data.memberUids, 50) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- 1. PRIVATE USER PROFILE & BIOMETRICS ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'fitnessGoal', 'targetBodyZones',
+                         'restingHeartRate', 'hrvMs', 'sleepHours', 'fatiguePercent',
+                         'bodyWeightKg', 'dailySteps', 'sorenessLevel', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'fitnessGoal', 'targetBodyZones',
+                         'restingHeartRate', 'hrvMs', 'sleepHours', 'fatiguePercent',
+                         'bodyWeightKg', 'heightCm', 'age', 'bodyType', 'onboardingCompleted',
+                         'dailySteps', 'sorenessLevel', 'activeGuildId',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'fitnessGoal', 'targetBodyZones',
+                         'restingHeartRate', 'hrvMs', 'sleepHours', 'fatiguePercent',
+                         'bodyWeightKg', 'heightCm', 'age', 'bodyType', 'onboardingCompleted',
+                         'dailySteps', 'sorenessLevel', 'activeGuildId',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- 2. USER WORKOUT LOGS ---
+      match /workouts/{workoutId} {
+        allow get: if isOwner(userId) && isValidId(workoutId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(workoutId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'bodyZone', 'rankDifficulty',
+                           'durationMinutes', 'totalVolumeKg', 'setsCompleted',
+                           'repsCompleted', 'xpEarned', 'rpe', 'dateKey',
+                           'aiAdjusted', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'bodyZone', 'rankDifficulty',
+                           'durationMinutes', 'totalVolumeKg', 'setsCompleted',
+                           'repsCompleted', 'xpEarned', 'rpe', 'dateKey',
+                           'exercisesSummary', 'aiAdjusted', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidWorkoutLog(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(workoutId) &&
+                         isValidWorkoutLog(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'bodyZone', 'rankDifficulty',
+                           'durationMinutes', 'totalVolumeKg', 'setsCompleted',
+                           'repsCompleted', 'xpEarned', 'rpe', 'dateKey',
+                           'exercisesSummary', 'aiAdjusted', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(workoutId);
+      }
+
+      // --- 3. USER DAILY LIFE ROUTINES ---
+      match /routines/{routineId} {
+        allow get: if isOwner(userId) && isValidId(routineId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(routineId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'scheduledTime', 'category',
+                           'xpReward', 'active', 'streakCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'scheduledTime', 'category',
+                           'targetBodyZone', 'xpReward', 'active', 'lastCompletedDate',
+                           'streakCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidDailyRoutine(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(routineId) &&
+                         isValidDailyRoutine(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'scheduledTime', 'category', 'targetBodyZone',
+                           'xpReward', 'active', 'lastCompletedDate', 'streakCount', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(routineId);
+      }
+
+      // --- 4. USER DAILY HEATMAP ACTIVITY LOGS ---
+      match /daily_logs/{dateKey} {
+        allow get: if isOwner(userId) && isValidId(dateKey);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(dateKey) &&
+                         incoming().keys().hasAll([
+                           'userId', 'dateKey', 'workoutsCount', 'routinesCompleted',
+                           'routinesTotal', 'compliancePercent', 'xpEarned',
+                           'intensityLevel', 'bodyZonesTrained', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'dateKey', 'workoutsCount', 'routinesCompleted',
+                           'routinesTotal', 'compliancePercent', 'xpEarned',
+                           'intensityLevel', 'bodyZonesTrained', 'readinessScore',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidDailyActivityLog(incoming(), userId, dateKey);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(dateKey) &&
+                         isValidDailyActivityLog(incoming(), userId, dateKey) &&
+                         incoming().userId == existing().userId &&
+                         incoming().dateKey == existing().dateKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'workoutsCount', 'routinesCompleted', 'routinesTotal',
+                           'compliancePercent', 'xpEarned', 'intensityLevel',
+                           'bodyZonesTrained', 'readinessScore', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(dateKey);
+      }
+    }
+
+    // --- 5. PUBLIC COMPETITIVE HUNTER LEADERBOARD (NO PII) ---
+    match /hunters/{hunterId} {
+      allow get: if isSignedIn() && isValidId(hunterId) &&
+                    (isOwner(hunterId) || resource == null || existing().visibility == 'PUBLIC');
+      allow list: if isSignedIn() && existing().visibility == 'PUBLIC';
+
+      allow create: if isOwner(hunterId) &&
+                       isValidId(hunterId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'hunterName', 'rankTier', 'level', 'totalXp',
+                         'complianceRate', 'streakDays', 'weeklyWorkouts',
+                         'strStat', 'agiStat', 'vitStat', 'endStat', 'disStat',
+                         'boostsReceived', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'hunterName', 'rankTier', 'level', 'totalXp',
+                         'complianceRate', 'streakDays', 'weeklyWorkouts',
+                         'strStat', 'agiStat', 'vitStat', 'endStat', 'disStat',
+                         'guildId', 'boostsReceived', 'lastActiveDate',
+                         'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidHunterProfile(incoming(), hunterId);
+
+      allow update: if isSignedIn() && isValidId(hunterId) && isValidHunterProfile(incoming(), hunterId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action A: Owner updates their own hunter stats & profile
+                         (request.auth.uid == hunterId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'hunterName', 'rankTier', 'level', 'totalXp',
+                            'complianceRate', 'streakDays', 'weeklyWorkouts',
+                            'strStat', 'agiStat', 'vitStat', 'endStat', 'disStat',
+                            'guildId', 'lastActiveDate', 'updatedAt'
+                          ])) ||
+                         // Action B: Another Hunter sends a Rally Boost (+1)
+                         (request.auth.uid != hunterId &&
+                          incoming().boostsReceived == existing().boostsReceived + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['boostsReceived', 'updatedAt']))
+                       );
+
+      allow delete: if isOwner(hunterId) && isValidId(hunterId);
+    }
+
+    // --- 6. SOCIAL ACCOUNTABILITY GUILDS ---
+    match /guilds/{guildId} {
+      allow get: if isSignedIn() && isValidId(guildId) &&
+                    (resource == null || existing().visibility == 'PUBLIC' || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() &&
+                     (existing().visibility == 'PUBLIC' || request.auth.uid in existing().memberUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(guildId) &&
+                       incoming().keys().hasAll([
+                         'name', 'inviteCode', 'leaderId', 'memberUids',
+                         'focusGoal', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'name', 'inviteCode', 'leaderId', 'memberUids',
+                         'focusGoal', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().leaderId == request.auth.uid &&
+                       incoming().memberUids.size() == 1 &&
+                       request.auth.uid in incoming().memberUids &&
+                       isValidGuild(incoming());
+
+      allow update: if isSignedIn() && isValidId(guildId) && isValidGuild(incoming()) &&
+                       incoming().leaderId == existing().leaderId &&
+                       incoming().inviteCode == existing().inviteCode &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action A: Leader edits guild metadata
+                         (request.auth.uid == existing().leaderId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'focusGoal', 'visibility', 'updatedAt'])) ||
+                         // Action B: Signed-in Hunter joins public guild or valid invite guild
+                         (!(request.auth.uid in existing().memberUids) &&
+                          request.auth.uid in incoming().memberUids &&
+                          incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                          (existing().visibility == 'PUBLIC' || exists(/databases/$(database)/documents/guild_invites/$(existing().inviteCode))) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])) ||
+                         // Action C: Member leaves guild (leader cannot orphan guild via leave)
+                         (request.auth.uid in existing().memberUids &&
+                          request.auth.uid != existing().leaderId &&
+                          !(request.auth.uid in incoming().memberUids) &&
+                          incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(guildId) && existing().leaderId == request.auth.uid;
+    }
+
+    // --- 7. INVITE CODE LOOKUP (NO LISTING) ---
+    match /guild_invites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidId(inviteCode) &&
+                       incoming().keys().hasAll(['guildId', 'leaderId', 'guildName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['guildId', 'leaderId', 'guildName', 'createdAt']) &&
+                       isValidGuildInvite(incoming()) &&
+                       exists(/databases/$(database)/documents/guilds/$(incoming().guildId));
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(inviteCode) && existing().leaderId == request.auth.uid;
+    }
+
+    // --- 8. SHARED ACCOUNTABILITY FEED ---
+    match /accountability_feed/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) &&
+                    (resource == null || existing().visibility == 'PUBLIC' || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() &&
+                     (existing().visibility == 'PUBLIC' || request.auth.uid in existing().memberUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(eventId) &&
+                       incoming().keys().hasAll([
+                         'guildId', 'userId', 'hunterName', 'rankTier', 'eventType',
+                         'summary', 'xpEarned', 'compliancePercent', 'visibility',
+                         'memberUids', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'guildId', 'userId', 'hunterName', 'rankTier', 'eventType',
+                         'summary', 'xpEarned', 'compliancePercent', 'visibility',
+                         'memberUids', 'createdAt'
+                       ]) &&
+                       isValidAccountabilityEvent(incoming()) &&
+                       exists(/databases/$(database)/documents/guilds/$(incoming().guildId)) &&
+                       request.auth.uid in get(/databases/$(database)/documents/guilds/$(incoming().guildId)).data.memberUids;
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "AriseFit",
+  "description": "A Jin-Woo inspired fitness RPG system with body-targeted workouts, daily routine compliance, interactive activity heatmaps, AI coaching, and social hunter rankings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

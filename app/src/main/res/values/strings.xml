@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">AriseFit</string>
+    <string name="system_tag">[SYSTEM]</string>
+    <string name="awakening_title">AWAKEN YOUR SYSTEM</string>
+    <string name="awakening_subtitle">Body-targeted quests, biometric AI calibration, live heatmaps, and hunter guild accountability.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="nav_status">Status</string>
+    <string name="nav_quests">Quests</string>
+    <string name="nav_routine">Routine</string>
+    <string name="nav_coach">Architect</string>
+    <string name="nav_guild">Guild</string>
+    <string name="pose_tracker_title">LIVE POSE SCANNER</string>
+    <string name="camera_permission_title">CAMERA ACCESS FOR LIVE POSE TRACKING</string>
+    <string name="camera_permission_rationale">AriseFit uses on-device ML Kit Pose Detection to count your reps and analyze joint form in real time. Video never leaves your device.</string>
+    <string name="grant_camera_access">Enable Camera Scanner</string>
+</resources>

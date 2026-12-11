@@ -115,16 +115,16 @@ fun DailyRoutineScreen(
     ) {
         LazyColumn(
             modifier = Modifier
-                .widthIn(max = 640.dp)
+                .widthIn(max = 980.dp)
                 .fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
                 SystemHudPanel(accentColor = QuestEmerald, elevated = true) {
                     SystemHeaderTag(
-                        tag = "DAILY QUEST // LIFE SCHEDULE",
-                        title = "Routine Compliance: $compliancePct%",
+                        tag = "DAILY SCHEDULE",
+                        title = "Today's Habits: $compliancePct%",
                         accentColor = QuestEmerald,
                         trailing = {
                             Button(
@@ -134,11 +134,11 @@ fun DailyRoutineScreen(
                                     containerColor = SystemCyan,
                                     contentColor = SystemObsidian
                                 ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = "Add Routine", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Add, contentDescription = "Add Habit", modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Add Block", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                Text("Add", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             }
                         }
                     )
@@ -188,11 +188,11 @@ fun DailyRoutineScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (hasWorkoutToday) {
-                                        "${todayWorkouts.size} workout(s) logged today — Fitness routines verified!"
+                                        "${todayWorkouts.size} workout(s) completed today — fitness habits unlocked!"
                                     } else {
-                                        "Anti-Cheat Active: Fitness routines require a logged workout or 30s live drill."
+                                        "Fitness habits unlock after a workout, camera scan, or 30s drill."
                                     },
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = if (hasWorkoutToday) QuestEmerald else RankGold
                                 )
                             }
@@ -315,15 +315,15 @@ fun DailyRoutineScreen(
                                     color = if (isDoneToday) QuestEmerald else MaterialTheme.colorScheme.onSurface
                                 )
                                 val proofStatusLabel = when {
-                                    isDoneToday -> "Verified today"
-                                    requiresExerciseProof && hasWorkoutToday -> "Workout proof ready"
-                                    requiresExerciseProof -> "Tap for 30s live drill or workout"
-                                    else -> "Hold 1.5s + proof note to check"
+                                    isDoneToday -> "Completed today ✓"
+                                    requiresExerciseProof && hasWorkoutToday -> "Unlocked — tap to check off"
+                                    requiresExerciseProof -> "Tap to verify (workout or 30s drill)"
+                                    else -> "Tap & hold to check off"
                                 }
                                 Text(
                                     text = "+${routine.xpReward} XP • $proofStatusLabel" +
                                         (routine.targetBodyZone?.let { " • ${BodyZone.fromRaw(it).label}" } ?: ""),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = if (isLockedByWorkout) RankGold else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -415,17 +415,18 @@ private fun FitnessDrillVerificationDialog(
             questTitle = routine.title,
             initialExercise = defaultExercise,
             targetRepsGoal = targetReps,
-            onClose = { showCameraScanner = false },
-            onFinishWorkout = { repsDetected, _, exerciseType, formPct ->
+            onPartialExit = { _, repsDetected, _ ->
                 showCameraScanner = false
-                if (repsDetected >= targetReps) {
-                    onDrillCompleted(
-                        "Camera Pose Verified: $repsDetected ${exerciseType.label} reps (${formPct}% form)"
-                    )
-                } else if (repsDetected > 0) {
+                if (repsDetected > 0) {
                     repsTapped = (repsTapped + repsDetected).coerceAtLeast(repsDetected)
                     drillStarted = true
                 }
+            },
+            onAutoClaimWorkout = { repsDetected, _, exerciseType, formPct ->
+                showCameraScanner = false
+                onDrillCompleted(
+                    "Camera Pose Auto-Verified: $repsDetected ${exerciseType.label} reps (${formPct}% form)"
+                )
             }
         )
         return

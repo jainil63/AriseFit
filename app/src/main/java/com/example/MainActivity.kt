@@ -76,12 +76,14 @@ import com.example.data.SystemAiCoachRepository
 import com.example.data.UserProfile
 import com.example.data.configureAppCheck
 import com.example.data.signOut
+import com.example.pose.BodyScanHistoryStore
 import com.example.ui.AriseViewModel
 import com.example.ui.SocialBundle
 import com.example.ui.UiState
 import com.example.ui.screens.AiCoachScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BodyOnboardingScreen
+import com.example.ui.screens.BodyScanRankScreen
 import com.example.ui.screens.BodyWorkoutScreen
 import com.example.ui.screens.DailyRoutineScreen
 import com.example.ui.screens.GuildArenaScreen
@@ -104,6 +106,7 @@ const val ROUTE_QUESTS = "body_quests"
 const val ROUTE_ROUTINE = "daily_routine"
 const val ROUTE_COACH = "ai_architect"
 const val ROUTE_GUILD = "guild_arena"
+const val ROUTE_BODY_SCAN = "body_rank_scan"
 
 private data class NavTab(
     val route: String,
@@ -232,7 +235,8 @@ fun AuthenticatedAriseShell(
                     repository = AriseRepository(db),
                     aiCoach = SystemAiCoachRepository(),
                     currentUserId = currentUserId,
-                    defaultDisplayName = defaultDisplayName
+                    defaultDisplayName = defaultDisplayName,
+                    bodyScanStore = BodyScanHistoryStore(app.applicationContext)
                 )
             }
         }
@@ -246,6 +250,8 @@ fun AuthenticatedAriseShell(
     val bannerMessage by viewModel.bannerMessage.collectAsStateWithLifecycle()
     val streakCelebration by viewModel.streakCelebration.collectAsStateWithLifecycle()
     val isSavingOnboarding by viewModel.isSavingOnboarding.collectAsStateWithLifecycle()
+    val latestBodyScan by viewModel.latestBodyScan.collectAsStateWithLifecycle()
+    val bodyScanHistory by viewModel.bodyScanHistory.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val navController = rememberNavController()
@@ -333,7 +339,14 @@ fun AuthenticatedAriseShell(
                                         contentDescription = label
                                     )
                                 },
-                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                },
                                 modifier = Modifier.testTag(tab.testTag),
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = SystemObsidian,
@@ -450,6 +463,7 @@ fun AuthenticatedAriseShell(
                             composable(ROUTE_STATUS) {
                                 StatusDashboardScreen(
                                     bundle = bundle,
+                                    latestBodyScan = latestBodyScan,
                                     selectedHeatmapDate = selectedHeatmapDate,
                                     todayDateKey = viewModel.todayDateKey(),
                                     onSelectHeatmapDate = viewModel::selectHeatmapDate,
@@ -462,6 +476,11 @@ fun AuthenticatedAriseShell(
                                             restoreState = true
                                         }
                                     },
+                                    onOpenBodyScan = {
+                                        navController.navigate(ROUTE_BODY_SCAN) {
+                                            launchSingleTop = true
+                                        }
+                                    },
                                     onSaveBiometrics = viewModel::updateBiometricsAndProfile,
                                     onSignOut = { signOut(context, credentialManager, scope) }
                                 )
@@ -471,6 +490,8 @@ fun AuthenticatedAriseShell(
                                     profile = bundle.profile ?: UserProfile(userId = currentUserId),
                                     workouts = bundle.workouts,
                                     preferredZones = bundle.profile?.targetBodyZones ?: emptyList(),
+                                    todayDateKey = viewModel.todayDateKey(),
+                                    lastActiveDate = bundle.hunter?.lastActiveDate,
                                     onLogWorkout = viewModel::logWorkout
                                 )
                             }
@@ -523,11 +544,46 @@ fun AuthenticatedAriseShell(
                                     currentUserId = currentUserId,
                                     activeGuildId = bundle.profile?.activeGuildId,
                                     social = social,
+                                    latestBodyScan = latestBodyScan,
+                                    onOpenBodyScan = {
+                                        navController.navigate(ROUTE_BODY_SCAN) {
+                                            launchSingleTop = true
+                                        }
+                                    },
                                     onCreateGuild = viewModel::createGuild,
                                     onJoinGuild = viewModel::joinGuild,
                                     onJoinGuildByCode = viewModel::joinGuildByCode,
                                     onSendRallyBoost = viewModel::sendRallyBoost,
                                     onPostGuildCheckin = viewModel::postGuildCheckin
+                                )
+                            }
+                            composable(ROUTE_BODY_SCAN) {
+                                BodyScanRankScreen(
+                                    profile = bundle.profile ?: UserProfile(userId = currentUserId),
+                                    workoutsCompleted = bundle.workouts.size,
+                                    latestScan = latestBodyScan,
+                                    scanHistory = bodyScanHistory,
+                                    onBack = { navController.navigateUp() },
+                                    onSaveBodyScan = viewModel::saveBodyScanResult,
+                                    onApplyPriorityZone = viewModel::applyScannedFocusZone,
+                                    onLogScannedQuest = { quest, repsDetected, elapsedSeconds, exerciseType, formAccuracyPct ->
+                                        val mins = ((elapsedSeconds + 59) / 60).coerceAtLeast(1).toLong()
+                                        val loggedReps = if (repsDetected > 0) repsDetected.toLong() else quest.defaultReps.toLong()
+                                        val loggedVol = if (repsDetected > 0) (repsDetected * 14.0) else quest.estimatedVolumeKg
+                                        viewModel.logWorkout(
+                                            title = quest.title,
+                                            bodyZone = quest.bodyZone,
+                                            rankDifficulty = quest.defaultRank,
+                                            durationMinutes = mins,
+                                            totalVolumeKg = loggedVol,
+                                            setsCompleted = quest.exercises.size.coerceAtLeast(1).toLong(),
+                                            repsCompleted = loggedReps,
+                                            rpe = 8L,
+                                            exercisesSummary = "Body Rank Quest (${exerciseType.label}): $repsDetected reps • Form ${formAccuracyPct}%",
+                                            aiAdjusted = false,
+                                            isFullDayExerciseComplete = false
+                                        )
+                                    }
                                 )
                             }
                         }

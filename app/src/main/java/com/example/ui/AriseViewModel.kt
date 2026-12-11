@@ -18,6 +18,8 @@ import com.example.data.RoutineCategory
 import com.example.data.SystemAiCoachRepository
 import com.example.data.UserProfile
 import com.example.data.WorkoutLog
+import com.example.pose.BodyScanHistoryStore
+import com.example.pose.BodyScanResult
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -79,7 +81,8 @@ class AriseViewModel(
     private val repository: AriseRepository,
     private val aiCoach: SystemAiCoachRepository,
     val currentUserId: String,
-    private val defaultDisplayName: String
+    private val defaultDisplayName: String,
+    private val bodyScanStore: BodyScanHistoryStore? = null
 ) : ViewModel() {
 
     private fun <T> Flow<T>.asUiState(tag: String, fallbackError: String): StateFlow<UiState<T>> =
@@ -152,6 +155,12 @@ class AriseViewModel(
     private val _selectedHeatmapDate = MutableStateFlow(repository.todayDateKey())
     val selectedHeatmapDate: StateFlow<String> = _selectedHeatmapDate.asStateFlow()
 
+    private val _bodyScanHistory = MutableStateFlow(bodyScanStore?.loadHistory(currentUserId) ?: emptyList())
+    val bodyScanHistory: StateFlow<List<BodyScanResult>> = _bodyScanHistory.asStateFlow()
+
+    private val _latestBodyScan = MutableStateFlow(bodyScanStore?.loadLatestScan(currentUserId))
+    val latestBodyScan: StateFlow<BodyScanResult?> = _latestBodyScan.asStateFlow()
+
     init {
         viewModelScope.launch {
             val result = repository.ensureInitializedProfile(defaultDisplayName)
@@ -173,6 +182,41 @@ class AriseViewModel(
 
     fun dismissStreakCelebration() {
         _streakCelebration.value = null
+    }
+
+    fun saveBodyScanResult(result: BodyScanResult) {
+        val updated = bodyScanStore?.saveScan(currentUserId, result)
+            ?: (listOf(result) + _bodyScanHistory.value).take(5)
+        _bodyScanHistory.value = updated
+        _latestBodyScan.value = result
+        _bannerMessage.value = "[SYSTEM RANK ASSIGNED] ${result.bodyRank.label} (${result.physiqueScore}/100) • Focus: ${result.priorityWeakZone.label}"
+    }
+
+    fun applyScannedFocusZone(zone: BodyZone) {
+        val profile = (dashboardState.value as? UiState.Success)?.data?.profile ?: return
+        val existingZones = profile.targetBodyZones.map { BodyZone.fromRaw(it) }
+        val updatedZones = (listOf(zone) + existingZones.filterNot { it == zone }).take(4)
+        viewModelScope.launch {
+            repository.updateBiometricsAndProfile(
+                displayName = profile.displayName,
+                goal = FitnessGoal.fromRaw(profile.fitnessGoal),
+                targetBodyZones = updatedZones,
+                bodyType = BodyType.fromRaw(profile.bodyType),
+                heightCm = profile.heightCm,
+                age = profile.age,
+                restingHeartRate = profile.restingHeartRate,
+                hrvMs = profile.hrvMs,
+                sleepHours = profile.sleepHours,
+                fatiguePercent = profile.fatiguePercent,
+                bodyWeightKg = profile.bodyWeightKg,
+                dailySteps = profile.dailySteps,
+                sorenessLevel = profile.sorenessLevel
+            ).onSuccess {
+                _bannerMessage.value = "[SYSTEM] ${zone.label} set as your primary Body Focus Zone!"
+            }.onFailure { err ->
+                _bannerMessage.value = err.localizedMessage ?: "Failed to update focus zone."
+            }
+        }
     }
 
     fun completeBodyOnboarding(
@@ -253,7 +297,8 @@ class AriseViewModel(
         repsCompleted: Long,
         rpe: Long,
         exercisesSummary: String?,
-        aiAdjusted: Boolean = false
+        aiAdjusted: Boolean = false,
+        isFullDayExerciseComplete: Boolean = false
     ) {
         val dash = (dashboardState.value as? UiState.Success)?.data ?: return
         val social = (socialState.value as? UiState.Success)?.data
@@ -275,6 +320,7 @@ class AriseViewModel(
                 rpe = rpe,
                 exercisesSummary = exercisesSummary,
                 aiAdjusted = aiAdjusted,
+                isFullDayExerciseComplete = isFullDayExerciseComplete,
                 currentProfile = dash.profile,
                 currentHunter = dash.hunter,
                 todayLog = todayLog,
@@ -282,16 +328,28 @@ class AriseViewModel(
                 completedTodayCount = completedToday,
                 guild = activeGuild
             ).onSuccess { completion ->
-                if (completion.completedDayOneStreak) {
-                    _bannerMessage.value = "[DAY 1 STREAK COMPLETE!] +${completion.xpEarned} XP awarded!"
-                    _streakCelebration.value = StreakCelebration(
-                        streakDays = completion.newStreakDays,
-                        xpEarned = completion.xpEarned,
-                        workoutTitle = title,
-                        isDayOne = true
-                    )
-                } else {
-                    _bannerMessage.value = "[QUEST CLEARED] Day ${completion.newStreakDays} Streak • +${completion.xpEarned} XP!"
+                when {
+                    completion.completedDayOneStreak -> {
+                        _bannerMessage.value = "[DAY 1 STREAK COMPLETE!] +${completion.xpEarned} XP awarded!"
+                        _streakCelebration.value = StreakCelebration(
+                            streakDays = completion.newStreakDays,
+                            xpEarned = completion.xpEarned,
+                            workoutTitle = title,
+                            isDayOne = true
+                        )
+                    }
+                    completion.streakCompletedToday -> {
+                        _bannerMessage.value = "[DAY ${completion.newStreakDays} STREAK COMPLETE!] +${completion.xpEarned} XP!"
+                        _streakCelebration.value = StreakCelebration(
+                            streakDays = completion.newStreakDays,
+                            xpEarned = completion.xpEarned,
+                            workoutTitle = title,
+                            isDayOne = false
+                        )
+                    }
+                    else -> {
+                        _bannerMessage.value = "[QUEST CLEARED] +${completion.xpEarned} XP! Finish Today's full Weekly Plan to advance your Day Streak."
+                    }
                 }
             }.onFailure { err ->
                 _bannerMessage.value = err.localizedMessage ?: "Failed to log workout."

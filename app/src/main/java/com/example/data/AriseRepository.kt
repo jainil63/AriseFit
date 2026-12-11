@@ -377,6 +377,7 @@ class AriseRepository(
         rpe: Long,
         exercisesSummary: String?,
         aiAdjusted: Boolean,
+        isFullDayExerciseComplete: Boolean = false,
         currentProfile: UserProfile?,
         currentHunter: HunterProfile?,
         todayLog: DailyActivityLog?,
@@ -432,7 +433,7 @@ class AriseRepository(
                 readinessScore = currentProfile?.computeReadinessScore()?.toLong()
             )
 
-            // Sync Hunter profile stats, rank & streak
+            // Sync Hunter profile stats, rank & streak (only increment streak when day's exercises are completed fully)
             path = "hunters/$uid"
             op = OperationType.WRITE
             val updatedHunter = syncHunterStatsInternal(
@@ -442,16 +443,17 @@ class AriseRepository(
                 addedXp = earnedXp,
                 bodyZone = bodyZone,
                 compliancePercent = computeCompliancePercent(completedTodayCount, activeRoutinesCount),
-                workoutIncrement = 1L
+                workoutIncrement = 1L,
+                countsTowardWorkoutStreak = isFullDayExerciseComplete
             )
             val newStreak = updatedHunter.third
-            val isDayOneComplete = previousStreak == 0L && newStreak == 1L
+            val isDayOneComplete = isFullDayExerciseComplete && previousStreak == 0L && newStreak == 1L
 
             // Post to guild feed if user is in a guild
             if (guild != null) {
                 path = "accountability_feed"
                 op = OperationType.CREATE
-                val streakNote = if (isDayOneComplete) "Day 1 Streak Complete! " else ""
+                val streakNote = if (isFullDayExerciseComplete) "Day $newStreak Streak Complete! " else ""
                 postAccountabilityEventInternal(
                     uid = uid,
                     guild = guild,
@@ -468,7 +470,8 @@ class AriseRepository(
                 WorkoutCompletionResult(
                     xpEarned = earnedXp,
                     newStreakDays = newStreak,
-                    completedDayOneStreak = isDayOneComplete
+                    completedDayOneStreak = isDayOneComplete,
+                    streakCompletedToday = isFullDayExerciseComplete
                 )
             )
         } catch (e: CancellationException) {
@@ -587,7 +590,7 @@ class AriseRepository(
                 bodyZone = routine.targetBodyZone?.let { BodyZone.fromRaw(it) },
                 compliancePercent = compliance,
                 workoutIncrement = 0L,
-                countsTowardWorkoutStreak = verifiedByLiveDrill
+                countsTowardWorkoutStreak = false
             )
 
             if (guild != null) {

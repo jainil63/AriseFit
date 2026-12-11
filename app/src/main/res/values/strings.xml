@@ -14,4 +14,8 @@
     <string name="camera_permission_title">CAMERA ACCESS FOR LIVE POSE TRACKING</string>
     <string name="camera_permission_rationale">AriseFit uses on-device ML Kit Pose Detection to count your reps and analyze joint form in real time. Video never leaves your device.</string>
     <string name="grant_camera_access">Enable Camera Scanner</string>
+    <string name="body_scan_title">BODY RANK SCANNER</string>
+    <string name="body_scan_nav_title">Body Scan &amp; Rank</string>
+    <string name="body_scan_launch_cta">Scan Body &amp; Get Rank</string>
+    <string name="body_scan_camera_rationale">Stand in camera view for 3 seconds so on-device ML Kit analyzes your shoulder-to-hip ratio, posture balance, and body frame to assign your System Body Rank and prescribe tailored exercises.</string>
 </resources>

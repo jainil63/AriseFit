@@ -20,11 +20,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,10 +56,12 @@ import androidx.compose.ui.unit.dp
 import com.example.data.Guild
 import com.example.data.HunterProfile
 import com.example.data.HunterRankTier
+import com.example.pose.BodyScanResult
 import com.example.ui.SocialBundle
 import com.example.ui.components.RankBadgePill
 import com.example.ui.components.SystemHeaderTag
 import com.example.ui.components.SystemHudPanel
+import com.example.ui.components.difficultyColor
 import com.example.ui.components.rankColor
 import com.example.ui.theme.HudBorder
 import com.example.ui.theme.MonarchViolet
@@ -72,6 +76,8 @@ fun GuildArenaScreen(
     currentUserId: String,
     activeGuildId: String?,
     social: SocialBundle,
+    latestBodyScan: BodyScanResult? = null,
+    onOpenBodyScan: () -> Unit = {},
     onCreateGuild: (name: String, focusGoal: String, isPrivate: Boolean) -> Unit,
     onJoinGuild: (Guild) -> Unit,
     onJoinGuildByCode: (String) -> Unit,
@@ -103,10 +109,10 @@ fun GuildArenaScreen(
     ) {
         LazyColumn(
             modifier = Modifier
-                .widthIn(max = 640.dp)
+                .widthIn(max = 980.dp)
                 .fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -116,7 +122,7 @@ fun GuildArenaScreen(
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                         modifier = Modifier.testTag("tab_accountability_guild")
                     ) {
-                        Text("Shared Squad", style = MaterialTheme.typography.labelLarge)
+                        Text("My Squad", style = MaterialTheme.typography.labelLarge)
                     }
                     SegmentedButton(
                         selected = selectedTab == 1,
@@ -124,7 +130,7 @@ fun GuildArenaScreen(
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                         modifier = Modifier.testTag("tab_hunter_rankings")
                     ) {
-                        Text("Hunter Rankings", style = MaterialTheme.typography.labelLarge)
+                        Text("Rankings & Body Scan", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -434,6 +440,53 @@ fun GuildArenaScreen(
                 }
             } else {
                 // COMPETITIVE HUNTER RANKINGS LEADERBOARD
+                item {
+                    val scanColor = latestBodyScan?.let { difficultyColor(it.bodyRank) } ?: SystemCyan
+                    SystemHudPanel(accentColor = scanColor, elevated = true) {
+                        SystemHeaderTag(
+                            tag = "BODY RANK ASSESSMENT",
+                            title = latestBodyScan?.rankTitle ?: "Body Rank: Unscanned",
+                            accentColor = scanColor,
+                            trailing = {
+                                if (latestBodyScan != null) {
+                                    RankBadgePill(rankText = "${latestBodyScan.physiqueScore}/100", color = scanColor)
+                                } else {
+                                    Icon(Icons.Default.AccessibilityNew, contentDescription = null, tint = SystemCyan)
+                                }
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (latestBodyScan != null) {
+                                "Scanned Frame: ${latestBodyScan.physiqueArchetype} • Target Zone: ${latestBodyScan.priorityWeakZone.label}"
+                            } else {
+                                "Scan your body with camera pose detection to unlock your E–S Physique Rank & tailored exercises."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = onOpenBodyScan,
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("guild_open_body_scan_button"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = scanColor,
+                                contentColor = SystemObsidian
+                            )
+                        ) {
+                            Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (latestBodyScan == null) "Scan Body for Rank" else "Open Body Rank & Exercises",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
                 item {
                     SystemHudPanel(accentColor = RankGold, elevated = true) {
                         SystemHeaderTag(

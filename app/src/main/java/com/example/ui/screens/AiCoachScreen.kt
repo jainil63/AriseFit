@@ -56,6 +56,7 @@ import com.example.ui.AiCalibrationState
 import com.example.ui.AiChatState
 import com.example.ui.components.RankBadgePill
 import com.example.ui.components.ReadinessBadgeRow
+import com.example.ui.components.ResponsiveSplitLayout
 import com.example.ui.components.SystemHeaderTag
 import com.example.ui.components.SystemHudPanel
 import com.example.ui.components.difficultyColor
@@ -88,10 +89,10 @@ fun AiCoachScreen(
     ) {
         LazyColumn(
             modifier = Modifier
-                .widthIn(max = 640.dp)
+                .widthIn(max = 980.dp)
                 .fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. ARCHITECT HEADER & BIOMETRIC CALIBRATION TRIGGER
             item {
@@ -99,7 +100,7 @@ fun AiCoachScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(
                             painter = painterResource(id = R.drawable.img_ai_architect_avatar),
-                            contentDescription = "System Architect AI Core",
+                            contentDescription = "AI Coach Core",
                             modifier = Modifier
                                 .size(56.dp)
                                 .clip(CircleShape),
@@ -108,13 +109,13 @@ fun AiCoachScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "[ THE SYSTEM ARCHITECT ]",
+                                text = "AI FITNESS COACH",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MonarchViolet,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "AI Biometric & Routine Coach",
+                                text = "Smart Routine & Recovery Coach",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -126,11 +127,14 @@ fun AiCoachScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     val bmiText = String.format(java.util.Locale.US, "%.1f", activeProfile.computeBmi())
                     val bodyTypeLabel = com.example.data.BodyType.fromRaw(activeProfile.bodyType).label
-                    Text(
-                        text = "Build: $bodyTypeLabel (${activeProfile.heightCm.toInt()}cm, ${activeProfile.bodyWeightKg.toInt()}kg, BMI $bmiText, Age ${activeProfile.age}) • RHR ${activeProfile.restingHeartRate} bpm • HRV ${activeProfile.hrvMs} ms • Sleep ${activeProfile.sleepHours}h • Fatigue ${activeProfile.fatiguePercent}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        RankBadgePill(rankText = bodyTypeLabel, color = SystemCyan)
+                        RankBadgePill(rankText = "BMI $bmiText", color = QuestEmerald)
+                        RankBadgePill(rankText = "Sleep ${activeProfile.sleepHours}h", color = MonarchViolet)
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Button(
@@ -201,96 +205,99 @@ fun AiCoachScreen(
                             )
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            // Calibrated Workout Card
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
-                                color = SystemPanelElevated,
-                                border = BorderStroke(1.dp, diffColor.copy(alpha = 0.5f))
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Text(
-                                        text = "ADJUSTED WORKOUT // ${cal.targetBodyZone.label.uppercase()}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = SystemCyan
-                                    )
-                                    Text(
-                                        text = cal.adjustedWorkoutTitle,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "${cal.recommendedDurationMin} min • ${cal.recommendedSets} sets • ${cal.recommendedReps} reps",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    cal.exercisesPlan.forEach { ex ->
-                                        Text(
-                                            text = "• $ex",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Button(
-                                        onClick = { onLogCalibratedWorkout(cal) },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("log_ai_workout_button"),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = QuestEmerald,
-                                            contentColor = SystemObsidian
-                                        )
+                            ResponsiveSplitLayout(
+                                leftContent = {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = SystemPanelElevated,
+                                        border = BorderStroke(1.dp, diffColor.copy(alpha = 0.5f))
                                     ) {
-                                        Icon(Icons.Default.FitnessCenter, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Log Calibrated Workout & Claim XP", fontWeight = FontWeight.Bold)
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            Text(
+                                                text = "ADJUSTED WORKOUT • ${cal.targetBodyZone.label.uppercase()}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = SystemCyan
+                                            )
+                                            Text(
+                                                text = cal.adjustedWorkoutTitle,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "${cal.recommendedDurationMin} min • ${cal.recommendedSets} sets • ${cal.recommendedReps} reps",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            cal.exercisesPlan.forEach { ex ->
+                                                Text(
+                                                    text = "• $ex",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            Button(
+                                                onClick = { onLogCalibratedWorkout(cal) },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp)
+                                                    .testTag("log_ai_workout_button"),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = QuestEmerald,
+                                                    contentColor = SystemObsidian
+                                                )
+                                            ) {
+                                                Icon(Icons.Default.FitnessCenter, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Log Workout & Claim XP", fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                },
+                                rightContent = {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = SystemPanelElevated,
+                                        border = BorderStroke(1.dp, MonarchViolet.copy(alpha = 0.5f))
+                                    ) {
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            Text(
+                                                text = "ROUTINE SUGGESTION",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MonarchViolet
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = cal.routineAdjustmentTip,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = "Suggested: ${cal.suggestedRoutineTime} — ${cal.suggestedRoutineTitle} (${cal.suggestedRoutineCategory.label})",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = SystemCyan
+                                            )
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            OutlinedButton(
+                                                onClick = { onApplySuggestedRoutine(cal) },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp)
+                                                    .testTag("apply_ai_routine_button"),
+                                                border = BorderStroke(1.dp, MonarchViolet)
+                                            ) {
+                                                Icon(Icons.Default.Schedule, contentDescription = null, tint = MonarchViolet, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Add to Daily Habits", color = MonarchViolet)
+                                            }
+                                        }
                                     }
                                 }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            // Routine Adjustment Suggestion Card
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
-                                color = SystemPanelElevated,
-                                border = BorderStroke(1.dp, MonarchViolet.copy(alpha = 0.5f))
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Text(
-                                        text = "DAILY SCHEDULE ADJUSTMENT",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MonarchViolet
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = cal.routineAdjustmentTip,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = "Suggested Habit: ${cal.suggestedRoutineTime} — ${cal.suggestedRoutineTitle} (${cal.suggestedRoutineCategory.label})",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = SystemCyan
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    OutlinedButton(
-                                        onClick = { onApplySuggestedRoutine(cal) },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("apply_ai_routine_button"),
-                                        border = BorderStroke(1.dp, MonarchViolet)
-                                    ) {
-                                        Icon(Icons.Default.Schedule, contentDescription = null, tint = MonarchViolet, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Add to My Daily Routine", color = MonarchViolet)
-                                    }
-                                }
-                            }
+                            )
                         }
                     }
                 }

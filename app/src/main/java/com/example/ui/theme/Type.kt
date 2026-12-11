@@ -29,29 +29,50 @@ val AriseTypography = Typography(
         fontFamily = RajdhaniFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 36.sp,
-        lineHeight = 40.sp,
-        letterSpacing = 1.5.sp
+        lineHeight = 42.sp,
+        letterSpacing = 1.2.sp
+    ),
+    displaySmall = TextStyle(
+        fontFamily = RajdhaniFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 34.sp,
+        letterSpacing = 0.8.sp
     ),
     headlineMedium = TextStyle(
         fontFamily = RajdhaniFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 28.sp,
-        letterSpacing = 1.sp
+        fontSize = 25.sp,
+        lineHeight = 30.sp,
+        letterSpacing = 0.8.sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = RajdhaniFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 26.sp,
+        letterSpacing = 0.5.sp
     ),
     titleLarge = TextStyle(
         fontFamily = RajdhaniFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.8.sp
+        fontSize = 21.sp,
+        lineHeight = 26.sp,
+        letterSpacing = 0.6.sp
     ),
     titleMedium = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.15.sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = SpaceGroteskFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.15.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
@@ -63,8 +84,15 @@ val AriseTypography = Typography(
     bodyMedium = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.15.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = SpaceGroteskFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.5.sp,
+        lineHeight = 18.sp,
         letterSpacing = 0.2.sp
     ),
     labelLarge = TextStyle(
@@ -72,20 +100,20 @@ val AriseTypography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.6.sp
+        letterSpacing = 0.45.sp
     ),
     labelMedium = TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 11.5.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.5.sp
+        letterSpacing = 0.35.sp
     ),
     labelSmall = TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.4.sp
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.25.sp
     )
 )

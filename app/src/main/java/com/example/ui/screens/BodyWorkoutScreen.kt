@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,10 +22,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.BodyZone
 import com.example.data.RankDifficulty
+import com.example.data.WeekDaySlot
 import com.example.data.WorkoutCatalog
 import com.example.data.WorkoutLog
 import com.example.data.WorkoutQuestTemplate
@@ -67,6 +69,7 @@ import com.example.ui.components.difficultyColor
 import com.example.ui.theme.HudBorder
 import com.example.ui.theme.MonarchViolet
 import com.example.ui.theme.QuestEmerald
+import com.example.ui.theme.RankGold
 import com.example.ui.theme.SystemCyan
 import com.example.ui.theme.SystemObsidian
 import com.example.ui.theme.SystemPanelElevated
@@ -79,6 +82,8 @@ fun BodyWorkoutScreen(
     profile: com.example.data.UserProfile,
     workouts: List<WorkoutLog>,
     preferredZones: List<String>,
+    todayDateKey: String = "",
+    lastActiveDate: String? = null,
     onLogWorkout: (
         title: String,
         bodyZone: BodyZone,
@@ -89,7 +94,8 @@ fun BodyWorkoutScreen(
         repsCompleted: Long,
         rpe: Long,
         exercisesSummary: String?,
-        aiAdjusted: Boolean
+        aiAdjusted: Boolean,
+        isFullDayExerciseComplete: Boolean
     ) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -112,8 +118,51 @@ fun BodyWorkoutScreen(
         }
     }
 
-    val personalizedRec = remember(profile, selectedZone) {
-        WorkoutCatalog.recommendForProfile(profile, selectedZone)
+    val todaySlot = remember { WeekDaySlot.today() }
+    val weeklyPlans = remember(profile) { WorkoutCatalog.weeklyPlanForProfile(profile) }
+    val todayPlan = remember(weeklyPlans, todaySlot) {
+        weeklyPlans.firstOrNull { it.day == todaySlot } ?: weeklyPlans.first()
+    }
+    var inspectedDay by remember { mutableStateOf(todaySlot) }
+    val inspectedPlan = remember(weeklyPlans, inspectedDay) {
+        weeklyPlans.firstOrNull { it.day == inspectedDay } ?: todayPlan
+    }
+    val isTodayFullStreakCleared = remember(workouts, todayDateKey, lastActiveDate, todayPlan.quest.title) {
+        (todayDateKey.isNotBlank() && lastActiveDate == todayDateKey) ||
+            workouts.any {
+                it.dateKey == todayDateKey &&
+                    (it.exercisesSummary?.contains("[FULL DAY CLEAR]") == true || it.title == todayPlan.quest.title)
+            }
+    }
+
+    val currentActive = activeQuest
+    LaunchedEffect(currentActive?.id, completedExerciseCount) {
+        if (currentActive != null &&
+            currentActive.exercises.isNotEmpty() &&
+            completedExerciseCount >= currentActive.exercises.size &&
+            cameraQuestTarget == null
+        ) {
+            val isTodayQuest = currentActive.id == todayPlan.quest.id
+            val mins = (elapsedSeconds / 60).coerceAtLeast(1)
+            onLogWorkout(
+                currentActive.title,
+                currentActive.bodyZone,
+                currentActive.defaultRank,
+                mins.toLong(),
+                currentActive.estimatedVolumeKg,
+                currentActive.defaultSets.toLong(),
+                currentActive.defaultReps.toLong(),
+                8L,
+                (if (isTodayQuest) "[FULL DAY CLEAR] " else "") +
+                    "Auto-Claimed after all ${currentActive.exercises.size} exercises verified",
+                false,
+                isTodayQuest
+            )
+            isTimerRunning = false
+            activeQuest = null
+            elapsedSeconds = 0
+            completedExerciseCount = 0
+        }
     }
 
     val filteredTemplates = remember(selectedZone) {
@@ -121,23 +170,287 @@ fun BodyWorkoutScreen(
             WorkoutCatalog.templates.filter { it.bodyZone == BodyZone.FULL_BODY && selectedZone != BodyZone.FULL_BODY }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
+        val useTwoColumns = maxWidth >= 680.dp
+
         LazyColumn(
             modifier = Modifier
-                .widthIn(max = 640.dp)
+                .widthIn(max = 980.dp)
                 .fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. BODY ZONE SELECTOR
+            // 1. 7-DAY WEEKLY TRAINING PLAN
             item {
-                SystemHudPanel(accentColor = SystemCyan, elevated = true) {
+                val pQuest = inspectedPlan.quest
+                val isViewingToday = inspectedDay == todaySlot
+                val pColor = if (isViewingToday && isTodayFullStreakCleared) QuestEmerald else RankGold
+                SystemHudPanel(accentColor = pColor, elevated = true) {
                     SystemHeaderTag(
-                        tag = "DUNGEON GATE SELECTION",
-                        title = "Select Target Body Zone",
+                        tag = "WEEKLY PLAN • ${inspectedPlan.day.fullName.uppercase()}",
+                        title = pQuest.title,
+                        accentColor = pColor,
+                        trailing = {
+                            RankBadgePill(
+                                rankText = if (isViewingToday && isTodayFullStreakCleared) "Streak ✓" else pQuest.defaultRank.label,
+                                color = pColor
+                            )
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        weeklyPlans.forEach { dayPlan ->
+                            val isSelectedDay = dayPlan.day == inspectedDay
+                            val isToday = dayPlan.day == todaySlot
+                            val chipLabel = when {
+                                isToday && isTodayFullStreakCleared -> "${dayPlan.day.shortLabel} ✓"
+                                isToday -> "${dayPlan.day.shortLabel} (Today)"
+                                else -> dayPlan.day.shortLabel
+                            }
+                            FilterChip(
+                                selected = isSelectedDay,
+                                onClick = { inspectedDay = dayPlan.day },
+                                modifier = Modifier.testTag("week_day_${dayPlan.day.name.lowercase()}"),
+                                label = {
+                                    Text(
+                                        text = chipLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = if (isToday) RankGold.copy(alpha = 0.25f) else SystemCyan.copy(alpha = 0.22f),
+                                    selectedLabelColor = if (isToday) RankGold else SystemCyan
+                                )
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "${inspectedPlan.focusTitle} • ${pQuest.defaultDurationMin} min • ${pQuest.exercises.size} exercises",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = SystemCyan
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isViewingToday) {
+                            if (isTodayFullStreakCleared) {
+                                "Today's plan is complete! Your Day Streak has been updated."
+                            } else {
+                                "Finish all ${pQuest.exercises.size} exercises via Camera Scan to automatically earn XP and unlock today's Day Streak."
+                            }
+                        } else {
+                            "${inspectedPlan.coachingTip} (Scheduled for ${inspectedPlan.day.fullName}.)"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isViewingToday && isTodayFullStreakCleared) QuestEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    pQuest.exercises.forEachIndexed { idx, ex ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            shape = RoundedCornerShape(6.dp),
+                            color = SystemObsidian.copy(alpha = 0.62f)
+                        ) {
+                            Text(
+                                text = "0${idx + 1}  $ex",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            activeQuest = pQuest
+                            elapsedSeconds = 0
+                            completedExerciseCount = 0
+                            isTimerRunning = true
+                            cameraQuestTarget = pQuest
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("start_camera_scan_personalized_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SystemCyan,
+                            contentColor = SystemObsidian
+                        )
+                    ) {
+                        Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isViewingToday) "Start Today's Workout (Camera Scan)" else "Preview ${inspectedPlan.day.shortLabel} with Camera",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val pIsActive = activeQuest?.id == pQuest.id
+                    val pAllDone = pIsActive && completedExerciseCount >= pQuest.exercises.size
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("locked_quick_complete_personalized"),
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (pAllDone || (isViewingToday && isTodayFullStreakCleared)) {
+                            QuestEmerald.copy(alpha = 0.14f)
+                        } else {
+                            SystemObsidian.copy(alpha = 0.65f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (pAllDone || (isViewingToday && isTodayFullStreakCleared)) QuestEmerald.copy(alpha = 0.55f) else HudBorder
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (pAllDone || (isViewingToday && isTodayFullStreakCleared)) Icons.Default.AutoAwesome else Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = if (pAllDone || (isViewingToday && isTodayFullStreakCleared)) QuestEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when {
+                                    isViewingToday && isTodayFullStreakCleared -> "Today's XP & Day Streak Claimed ✓"
+                                    pAllDone -> "Auto-claiming XP..."
+                                    else -> "Auto-XP unlocks automatically after all ${pQuest.exercises.size} exercises"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (pAllDone || (isViewingToday && isTodayFullStreakCleared)) QuestEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. ACTIVE QUEST PROGRESS (SHOWN WHEN STARTED)
+            val quest = activeQuest
+            if (quest != null) {
+                item {
+                    val diffColor = difficultyColor(quest.defaultRank)
+                    SystemHudPanel(accentColor = QuestEmerald, elevated = true) {
+                        SystemHeaderTag(
+                            tag = "IN PROGRESS",
+                            title = quest.title,
+                            accentColor = QuestEmerald,
+                            trailing = {
+                                RankBadgePill(rankText = "$completedExerciseCount/${quest.exercises.size} Done", color = diffColor)
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Default.Timer, contentDescription = "Workout Timer", tint = SystemCyan)
+                            val mins = elapsedSeconds / 60
+                            val secs = elapsedSeconds % 60
+                            Text(
+                                text = String.format("%02d:%02d", mins, secs),
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = SystemCyan
+                            )
+                            Text(
+                                text = "Tap an exercise to resume Camera Scan",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        quest.exercises.forEachIndexed { idx, ex ->
+                            val done = idx < completedExerciseCount
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 3.dp),
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (done) QuestEmerald.copy(alpha = 0.16f) else SystemObsidian.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, if (done) QuestEmerald else HudBorder),
+                                onClick = {
+                                    if (!done) {
+                                        cameraQuestTarget = quest
+                                    }
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = ex,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (done) QuestEmerald else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (done) {
+                                        Icon(Icons.Default.Check, contentDescription = "Verified", tint = QuestEmerald, modifier = Modifier.size(18.dp))
+                                    } else {
+                                        Icon(Icons.Default.Videocam, contentDescription = "Scan exercise", tint = SystemCyan, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = { isTimerRunning = !isTimerRunning },
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .weight(0.75f)
+                                    .height(48.dp)
+                            ) {
+                                Text(if (isTimerRunning) "Pause" else "Resume")
+                            }
+                            Button(
+                                onClick = { cameraQuestTarget = quest },
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .weight(1.45f)
+                                    .height(48.dp)
+                                    .testTag("active_quest_camera_pose_button"),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SystemCyan,
+                                    contentColor = SystemObsidian
+                                )
+                            ) {
+                                Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Resume Camera", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. FILTER EXTRA BODY-ZONE WORKOUTS
+            item {
+                SystemHudPanel(accentColor = SystemCyan, elevated = false) {
+                    SystemHeaderTag(
+                        tag = "BONUS WORKOUTS",
+                        title = "Browse by Body Focus",
                         accentColor = SystemCyan,
                         trailing = {
                             OutlinedButton(
@@ -145,9 +458,9 @@ fun BodyWorkoutScreen(
                                 modifier = Modifier.testTag("custom_workout_button"),
                                 border = BorderStroke(1.dp, MonarchViolet)
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = "Custom Quest", tint = MonarchViolet, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Add, contentDescription = "Custom Workout", tint = MonarchViolet, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Custom", style = MaterialTheme.typography.labelMedium, color = MonarchViolet)
+                                Text("Log Custom", style = MaterialTheme.typography.labelMedium, color = MonarchViolet)
                             }
                         }
                     )
@@ -179,337 +492,58 @@ fun BodyWorkoutScreen(
                 }
             }
 
-            // 1B. SYSTEM PERSONALIZED WORKOUT (BODY TYPE + HEIGHT + WEIGHT + AGE)
-            item {
-                val pQuest = personalizedRec.quest
-                val pColor = difficultyColor(pQuest.defaultRank)
-                SystemHudPanel(accentColor = com.example.ui.theme.RankGold, elevated = true) {
-                    SystemHeaderTag(
-                        tag = "PRESCRIBED FOR YOUR BUILD",
-                        title = pQuest.title,
-                        accentColor = com.example.ui.theme.RankGold,
-                        trailing = {
-                            RankBadgePill(rankText = pQuest.defaultRank.label, color = pColor)
-                        }
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = personalizedRec.headlineTag,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = SystemCyan
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = personalizedRec.biometricRationale,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = QuestEmerald
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "${pQuest.defaultDurationMin} min • ${pQuest.defaultSets} sets • ${pQuest.defaultReps} reps • ${personalizedRec.intensityNote}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    pQuest.exercises.forEach { ex ->
-                        Text(
-                            text = "• $ex",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                activeQuest = pQuest
-                                elapsedSeconds = 0
-                                completedExerciseCount = 0
-                                isTimerRunning = true
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("start_personalized_quest_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = com.example.ui.theme.RankGold,
-                                contentColor = SystemObsidian
-                            )
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Start Build", fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(
-                            onClick = { cameraQuestTarget = pQuest },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("camera_personalized_quest_button"),
-                            border = BorderStroke(1.dp, SystemCyan)
-                        ) {
-                            Icon(Icons.Default.Videocam, contentDescription = null, tint = SystemCyan, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Camera AI", color = SystemCyan)
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = {
-                            onLogWorkout(
-                                pQuest.title,
-                                pQuest.bodyZone,
-                                pQuest.defaultRank,
-                                pQuest.defaultDurationMin.toLong(),
-                                pQuest.estimatedVolumeKg,
-                                pQuest.defaultSets.toLong(),
-                                pQuest.defaultReps.toLong(),
-                                personalizedRec.targetRpe,
-                                pQuest.exercises.joinToString("; "),
-                                false
-                            )
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("quick_log_personalized_button"),
-                        border = BorderStroke(1.dp, QuestEmerald)
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = QuestEmerald, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Quick Complete", color = QuestEmerald)
-                    }
-                }
-            }
-
-            // 2. ACTIVE QUEST LIVE TIMER & EXECUTION
-            val quest = activeQuest
-            if (quest != null) {
-                item {
-                    val diffColor = difficultyColor(quest.defaultRank)
-                    SystemHudPanel(accentColor = QuestEmerald, elevated = true) {
-                        SystemHeaderTag(
-                            tag = "ACTIVE QUEST IN PROGRESS",
-                            title = quest.title,
-                            accentColor = QuestEmerald,
-                            trailing = {
-                                RankBadgePill(rankText = quest.defaultRank.label, color = diffColor)
-                            }
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(Icons.Default.Timer, contentDescription = "Workout Timer", tint = SystemCyan)
-                            val mins = elapsedSeconds / 60
-                            val secs = elapsedSeconds % 60
-                            Text(
-                                text = String.format("%02d:%02d", mins, secs),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = SystemCyan
-                            )
-                            Text(
-                                text = "Sets Progress: $completedExerciseCount / ${quest.exercises.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = QuestEmerald
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        quest.exercises.forEachIndexed { idx, ex ->
-                            val done = idx < completedExerciseCount
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 3.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (done) QuestEmerald.copy(alpha = 0.16f) else SystemObsidian.copy(alpha = 0.65f),
-                                border = BorderStroke(1.dp, if (done) QuestEmerald else HudBorder),
-                                onClick = {
-                                    completedExerciseCount = if (done) idx else idx + 1
-                                }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = ex,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (done) QuestEmerald else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    if (done) {
-                                        Icon(Icons.Default.Check, contentDescription = "Completed", tint = QuestEmerald, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            onClick = { cameraQuestTarget = quest },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("active_quest_camera_pose_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = SystemCyan,
-                                contentColor = SystemObsidian
-                            )
-                        ) {
-                            Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Track Live Reps with Camera AI", fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
-                                onClick = { isTimerRunning = !isTimerRunning },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(if (isTimerRunning) "Pause" else "Resume")
-                            }
-                            Button(
-                                onClick = {
-                                    val mins = (elapsedSeconds / 60).coerceAtLeast(quest.defaultDurationMin / 2).coerceAtLeast(1)
-                                    onLogWorkout(
-                                        quest.title,
-                                        quest.bodyZone,
-                                        quest.defaultRank,
-                                        mins.toLong(),
-                                        quest.estimatedVolumeKg,
-                                        quest.defaultSets.toLong(),
-                                        quest.defaultReps.toLong(),
-                                        8L,
-                                        quest.exercises.joinToString("; "),
-                                        false
-                                    )
-                                    isTimerRunning = false
-                                    activeQuest = null
-                                    elapsedSeconds = 0
-                                    completedExerciseCount = 0
-                                },
-                                modifier = Modifier
-                                    .weight(1.4f)
-                                    .testTag("complete_active_quest_button"),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = QuestEmerald,
-                                    contentColor = SystemObsidian
-                                )
-                            ) {
-                                Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Clear Quest & Claim XP", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3. RECOMMENDED QUESTS FOR BODY ZONE
-            items(filteredTemplates, key = { it.id }) { template ->
-                val diffColor = difficultyColor(template.defaultRank)
-                SystemHudPanel(accentColor = diffColor) {
+            // 4. RESPONSIVE QUEST CARDS (2-COL ON TABLETS, 1-COL ON PHONES)
+            if (useTwoColumns) {
+                val rows = filteredTemplates.chunked(2)
+                items(rows, key = { row -> row.joinToString("_") { it.id } }) { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${template.bodyZone.label.uppercase()} // ${template.bodyZone.statTag}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SystemCyan
-                            )
-                            Text(
-                                text = template.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        RankBadgePill(rankText = template.defaultRank.label, color = diffColor)
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "${template.defaultDurationMin} min • ${template.defaultSets} sets • ${template.defaultReps} reps • ${template.estimatedVolumeKg.toInt()} kg est.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    template.exercises.forEach { ex ->
-                        Text(
-                            text = "• $ex",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                activeQuest = template
-                                elapsedSeconds = 0
-                                completedExerciseCount = 0
-                                isTimerRunning = true
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("start_quest_${template.id}"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = SystemCyan,
-                                contentColor = SystemObsidian
-                            )
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Start")
-                        }
-                        OutlinedButton(
-                            onClick = { cameraQuestTarget = template },
-                            modifier = Modifier
-                                .weight(1.1f)
-                                .testTag("camera_quest_${template.id}"),
-                            border = BorderStroke(1.dp, MonarchViolet)
-                        ) {
-                            Icon(Icons.Default.Videocam, contentDescription = null, tint = MonarchViolet, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Camera AI", color = MonarchViolet)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onLogWorkout(
-                                    template.title,
-                                    template.bodyZone,
-                                    template.defaultRank,
-                                    template.defaultDurationMin.toLong(),
-                                    template.estimatedVolumeKg,
-                                    template.defaultSets.toLong(),
-                                    template.defaultReps.toLong(),
-                                    7L,
-                                    template.exercises.joinToString("; "),
-                                    false
+                        pair.forEach { template ->
+                            Box(modifier = Modifier.weight(1f)) {
+                                QuestTemplateCard(
+                                    template = template,
+                                    onStartCameraQuest = {
+                                        activeQuest = template
+                                        elapsedSeconds = 0
+                                        completedExerciseCount = 0
+                                        isTimerRunning = true
+                                        cameraQuestTarget = template
+                                    }
                                 )
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("quick_log_${template.id}"),
-                            border = BorderStroke(1.dp, QuestEmerald)
-                        ) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = QuestEmerald, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Log", color = QuestEmerald)
+                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
+            } else {
+                items(filteredTemplates, key = { it.id }) { template ->
+                    QuestTemplateCard(
+                        template = template,
+                        onStartCameraQuest = {
+                            activeQuest = template
+                            elapsedSeconds = 0
+                            completedExerciseCount = 0
+                            isTimerRunning = true
+                            cameraQuestTarget = template
+                        }
+                    )
+                }
             }
 
-            // 4. RECENT WORKOUT LOGS
+            // 5. RECENT WORKOUT LOGS
             item {
                 SystemHudPanel(accentColor = MonarchViolet) {
                     SystemHeaderTag(
-                        tag = "CHRONICLE",
-                        title = "Recent Workout Logs (${workouts.size})",
+                        tag = "HISTORY",
+                        title = "Recent Workouts (${workouts.size})",
                         accentColor = MonarchViolet
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     if (workouts.isEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
@@ -520,7 +554,7 @@ fun BodyWorkoutScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "No body quests logged yet. Start or Quick Log a quest above!",
+                                text = "No workouts logged yet. Tap Start Workout above to begin!",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -547,8 +581,8 @@ fun BodyWorkoutScreen(
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
-                                                text = "${BodyZone.fromRaw(log.bodyZone).label} • ${log.durationMinutes}m • RPE ${log.rpe} • ${log.dateKey}",
-                                                style = MaterialTheme.typography.labelSmall,
+                                                text = "${BodyZone.fromRaw(log.bodyZone).label} • ${log.durationMinutes} min • ${log.dateKey}",
+                                                style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -576,7 +610,7 @@ fun BodyWorkoutScreen(
             initialZone = selectedZone,
             onDismiss = { showCustomDialog = false },
             onConfirm = { title, zone, diff, mins, sets, reps, vol, rpe, notes ->
-                onLogWorkout(title, zone, diff, mins, vol, sets, reps, rpe, notes, false)
+                onLogWorkout(title, zone, diff, mins, vol, sets, reps, rpe, notes, false, false)
                 showCustomDialog = false
             }
         )
@@ -584,17 +618,29 @@ fun BodyWorkoutScreen(
 
     val camTarget = cameraQuestTarget
     if (camTarget != null) {
+        val currentCompleted = if (activeQuest?.id == camTarget.id) completedExerciseCount else 0
+        val repsEach = (camTarget.defaultReps / camTarget.exercises.size.coerceAtLeast(1)).coerceIn(5, 8)
+        val isTodayFullQuest = camTarget.id == todayPlan.quest.id
         LivePoseCameraOverlay(
             questTitle = camTarget.title,
             initialExercise = PoseExerciseType.forBodyZone(camTarget.bodyZone),
-            targetRepsGoal = camTarget.defaultReps.coerceAtMost(20),
-            onClose = { cameraQuestTarget = null },
-            onFinishWorkout = { repsDetected, trackedSeconds, exerciseType, formAccuracyPct ->
+            exercises = camTarget.exercises,
+            initialCompletedExercises = currentCompleted,
+            repsPerExercise = repsEach,
+            onPartialExit = { completedExercises, _, trackedSeconds ->
+                activeQuest = camTarget
+                completedExerciseCount = completedExercises
+                elapsedSeconds += trackedSeconds
+                isTimerRunning = true
+                cameraQuestTarget = null
+            },
+            onAutoClaimWorkout = { repsDetected, trackedSeconds, exerciseType, formAccuracyPct ->
                 val totalSeconds = trackedSeconds + elapsedSeconds
                 val mins = ((totalSeconds + 59) / 60).coerceAtLeast(1).toLong()
                 val loggedReps = if (repsDetected > 0) repsDetected.toLong() else camTarget.defaultReps.toLong()
-                val loggedSets = ((repsDetected / 10).coerceAtLeast(1)).toLong()
+                val loggedSets = camTarget.exercises.size.coerceAtLeast(1).toLong()
                 val loggedVol = if (repsDetected > 0) (repsDetected * 14.0) else camTarget.estimatedVolumeKg
+                val fullDayTag = if (isTodayFullQuest) "[FULL DAY CLEAR] " else ""
                 onLogWorkout(
                     camTarget.title,
                     camTarget.bodyZone,
@@ -604,8 +650,9 @@ fun BodyWorkoutScreen(
                     loggedSets,
                     loggedReps,
                     8L,
-                    "Camera Pose Verified (${exerciseType.label}): $repsDetected reps • Form ${formAccuracyPct}%",
-                    false
+                    "${fullDayTag}Camera Pose Auto-Claim (${exerciseType.label}): $repsDetected reps across ${camTarget.exercises.size} exercises • Form ${formAccuracyPct}%",
+                    false,
+                    isTodayFullQuest
                 )
                 isTimerRunning = false
                 activeQuest = null
@@ -614,6 +661,67 @@ fun BodyWorkoutScreen(
                 cameraQuestTarget = null
             }
         )
+    }
+}
+
+@Composable
+private fun QuestTemplateCard(
+    template: WorkoutQuestTemplate,
+    onStartCameraQuest: () -> Unit
+) {
+    val diffColor = difficultyColor(template.defaultRank)
+    SystemHudPanel(accentColor = diffColor) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = template.bodyZone.label.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SystemCyan
+                )
+                Text(
+                    text = template.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            RankBadgePill(rankText = template.defaultRank.label, color = diffColor)
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "${template.defaultDurationMin} min • ${template.defaultSets} sets • ${template.exercises.size} exercises • Auto-XP",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        template.exercises.forEach { ex ->
+            Text(
+                text = "• $ex",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(vertical = 1.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Button(
+            onClick = onStartCameraQuest,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("start_camera_scan_${template.id}"),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = SystemCyan,
+                contentColor = SystemObsidian
+            )
+        ) {
+            Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Start Workout • Camera Scan", fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -648,7 +756,7 @@ private fun CustomWorkoutDialog(
         onDismissRequest = onDismiss,
         containerColor = SystemPanelElevated,
         title = {
-            Text("[ LOG CUSTOM QUEST ]", style = MaterialTheme.typography.titleLarge, color = SystemCyan)
+            Text("Log Custom Workout", style = MaterialTheme.typography.titleLarge, color = SystemCyan)
         },
         text = {
             LazyColumn(
@@ -677,7 +785,7 @@ private fun CustomWorkoutDialog(
                     }
                 }
                 item {
-                    Text("Quest Rank", style = MaterialTheme.typography.labelSmall, color = MonarchViolet)
+                    Text("Difficulty Rank", style = MaterialTheme.typography.labelSmall, color = MonarchViolet)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         RankDifficulty.entries.forEach { r ->
                             FilterChip(
@@ -700,7 +808,7 @@ private fun CustomWorkoutDialog(
                         OutlinedTextField(
                             value = volume,
                             onValueChange = { volume = it },
-                            label = { Text("Vol (kg)") },
+                            label = { Text("Volume (kg)") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -725,14 +833,14 @@ private fun CustomWorkoutDialog(
                     }
                 }
                 item {
-                    Text("Effort RPE: ${rpe.roundToInt()}/10", style = MaterialTheme.typography.labelSmall)
+                    Text("Effort (RPE): ${rpe.roundToInt()}/10", style = MaterialTheme.typography.labelSmall)
                     Slider(value = rpe, onValueChange = { rpe = it }, valueRange = 1f..10f)
                 }
                 item {
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it.take(300) },
-                        label = { Text("Exercises / Notes (optional)") },
+                        label = { Text("Notes (optional)") },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -755,7 +863,7 @@ private fun CustomWorkoutDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = SystemCyan, contentColor = SystemObsidian)
             ) {
-                Text("Log Quest")
+                Text("Save Workout")
             }
         },
         dismissButton = {

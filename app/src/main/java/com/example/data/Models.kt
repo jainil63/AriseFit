@@ -279,5 +279,6 @@ data class AiCoachCalibration(
 data class WorkoutCompletionResult(
     val xpEarned: Long,
     val newStreakDays: Long,
-    val completedDayOneStreak: Boolean
+    val completedDayOneStreak: Boolean,
+    val streakCompletedToday: Boolean = false
 )

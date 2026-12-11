@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,7 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.HunterRankTier
 import com.example.data.RankDifficulty
@@ -47,32 +51,71 @@ fun SystemHudPanel(
     modifier: Modifier = Modifier,
     accentColor: Color = SystemCyan,
     elevated: Boolean = false,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val bg = if (elevated) SystemPanelElevated else SystemPanel
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = bg,
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
-        tonalElevation = if (elevated) 4.dp else 1.dp
-    ) {
+    val borderBrush = Brush.verticalGradient(
+        colors = listOf(
+            accentColor.copy(alpha = if (elevated) 0.58f else 0.36f),
+            HudBorder.copy(alpha = 0.55f)
+        )
+    )
+    val panelBody: @Composable () -> Unit = {
         Box(
             modifier = Modifier
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = 0.06f),
+                            accentColor.copy(alpha = if (elevated) 0.11f else 0.06f),
                             Color.Transparent
                         )
                     )
                 )
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                content = content
-            )
+            Column {
+                // Sleek top edge glow bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    accentColor.copy(alpha = 0.85f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    content = content
+                )
+            }
         }
+    }
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = bg,
+            border = BorderStroke(1.dp, borderBrush),
+            tonalElevation = if (elevated) 4.dp else 1.dp,
+            content = panelBody
+        )
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = bg,
+            border = BorderStroke(1.dp, borderBrush),
+            tonalElevation = if (elevated) 4.dp else 1.dp,
+            content = panelBody
+        )
     }
 }
 
@@ -89,13 +132,26 @@ fun SystemHeaderTag(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "[ $tag ]",
-                style = MaterialTheme.typography.labelMedium,
-                color = accentColor,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+                Text(
+                    text = tag,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accentColor,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
@@ -103,26 +159,107 @@ fun SystemHeaderTag(
             )
         }
         if (trailing != null) {
+            Spacer(modifier = Modifier.width(8.dp))
             trailing()
         }
     }
 }
 
+@Composable
+fun ResponsiveSplitLayout(
+    modifier: Modifier = Modifier,
+    leftContent: @Composable () -> Unit,
+    rightContent: @Composable () -> Unit
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        if (maxWidth >= 680.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(modifier = Modifier.weight(1f)) { leftContent() }
+                Box(modifier = Modifier.weight(1f)) { rightContent() }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                leftContent()
+                rightContent()
+            }
+        }
+    }
+}
+
+@Composable
+fun QuickMetricTile(
+    label: String,
+    value: String,
+    icon: ImageVector,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = SystemObsidian.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.28f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = color.copy(alpha = 0.14f)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = color,
+                    modifier = Modifier
+                        .padding(6.dp)
+                        .size(16.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = color,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
 fun rankColor(rank: HunterRankTier): Color = when (rank) {
-    HunterRankTier.E -> Color(0xFF8FA7C4)
+    HunterRankTier.E -> Color(0xFFA6BCD8)
     HunterRankTier.D -> QuestEmerald
     HunterRankTier.C -> SystemCyan
-    HunterRankTier.B -> Color(0xFF3B82F6)
+    HunterRankTier.B -> Color(0xFF4D94FF)
     HunterRankTier.A -> MonarchViolet
     HunterRankTier.S -> RankGold
     HunterRankTier.MONARCH -> PenaltyCrimson
 }
 
 fun difficultyColor(diff: RankDifficulty): Color = when (diff) {
-    RankDifficulty.E -> Color(0xFF8FA7C4)
+    RankDifficulty.E -> Color(0xFFA6BCD8)
     RankDifficulty.D -> QuestEmerald
     RankDifficulty.C -> SystemCyan
-    RankDifficulty.B -> Color(0xFF3B82F6)
+    RankDifficulty.B -> Color(0xFF4D94FF)
     RankDifficulty.A -> MonarchViolet
     RankDifficulty.S -> RankGold
 }
@@ -144,7 +281,8 @@ fun RankBadgePill(
             style = MaterialTheme.typography.labelMedium,
             color = color,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
         )
     }
 }
@@ -170,7 +308,7 @@ fun HudStatBar(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
@@ -179,20 +317,20 @@ fun HudStatBar(
                 color = accentColor
             )
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(5.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
+                .height(7.dp)
+                .clip(RoundedCornerShape(4.dp))
                 .background(SystemObsidian)
-                .border(0.5.dp, HudBorder, RoundedCornerShape(3.dp))
+                .border(0.5.dp, HudBorder, RoundedCornerShape(4.dp))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(fraction)
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
+                    .height(7.dp)
+                    .clip(RoundedCornerShape(4.dp))
                     .background(
                         Brush.horizontalGradient(
                             listOf(accentColor.copy(alpha = 0.65f), accentColor)
@@ -206,10 +344,10 @@ fun HudStatBar(
 @Composable
 fun ReadinessBadgeRow(readinessScore: Int) {
     val (label, color) = when {
-        readinessScore >= 80 -> "PEAK AWAKENING" to QuestEmerald
-        readinessScore >= 60 -> "COMBAT READY" to SystemCyan
-        readinessScore >= 40 -> "MODERATE FATIGUE" to RankGold
-        else -> "RECOVERY PROTOCOL" to PenaltyCrimson
+        readinessScore >= 80 -> "Peak Condition" to QuestEmerald
+        readinessScore >= 60 -> "Ready to Train" to SystemCyan
+        readinessScore >= 40 -> "Moderate Fatigue" to RankGold
+        else -> "Rest & Recovery" to PenaltyCrimson
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -217,12 +355,12 @@ fun ReadinessBadgeRow(readinessScore: Int) {
     ) {
         Box(
             modifier = Modifier
-                .size(10.dp)
+                .size(9.dp)
                 .clip(CircleShape)
                 .background(color)
         )
         Text(
-            text = "$readinessScore% • $label",
+            text = "$readinessScore% Readiness • $label",
             style = MaterialTheme.typography.labelMedium,
             color = color,
             fontWeight = FontWeight.Bold

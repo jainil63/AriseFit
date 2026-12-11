@@ -9,6 +9,12 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.mlkit.vision.MlKitAnalyzer
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,9 +37,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Warning
@@ -43,6 +51,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -90,14 +99,38 @@ import com.google.mlkit.vision.pose.PoseDetection
 import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalLayoutApi::class)
+private fun inferExerciseTypeForStep(
+    exerciseName: String?,
+    fallback: PoseExerciseType
+): PoseExerciseType {
+    val name = exerciseName?.lowercase().orEmpty()
+    return when {
+        listOf("squat", "lunge", "leg", "calf", "rdl", "deadlift", "thrust").any { it in name } ->
+            PoseExerciseType.SQUATS
+        listOf("overhead", "shoulder", "lateral", "raise", "pike", "pull", "row", "face pull").any { it in name } ->
+            PoseExerciseType.SHOULDER_PRESS
+        listOf("push", "press", "chest", "dip", "curl", "tricep", "arm", "fly").any { it in name } ->
+            PoseExerciseType.PUSH_UPS
+        listOf("jack", "jump", "burpee", "sprint", "cardio", "mountain", "plank", "crunch", "hollow").any { it in name } ->
+            PoseExerciseType.JUMPING_JACKS
+        else -> fallback
+    }
+}
+
 @Composable
 fun LivePoseCameraOverlay(
     questTitle: String,
     initialExercise: PoseExerciseType,
+    exercises: List<String> = emptyList(),
+    initialCompletedExercises: Int = 0,
+    repsPerExercise: Int = 6,
     targetRepsGoal: Int? = null,
-    onClose: () -> Unit,
-    onFinishWorkout: (
+    onPartialExit: (
+        completedExercises: Int,
+        totalRepsDetected: Int,
+        elapsedSeconds: Int
+    ) -> Unit = { _, _, _ -> },
+    onAutoClaimWorkout: (
         repsDetected: Int,
         elapsedSeconds: Int,
         exerciseType: PoseExerciseType,
@@ -125,7 +158,9 @@ fun LivePoseCameraOverlay(
     }
 
     Dialog(
-        onDismissRequest = onClose,
+        onDismissRequest = {
+            onPartialExit(initialCompletedExercises, 0, 0)
+        },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
@@ -139,15 +174,18 @@ fun LivePoseCameraOverlay(
                 CameraPermissionScreen(
                     questTitle = questTitle,
                     onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                    onDismiss = onClose
+                    onDismiss = { onPartialExit(initialCompletedExercises, 0, 0) }
                 )
             } else {
                 CameraPoseScannerContent(
                     questTitle = questTitle,
                     initialExercise = initialExercise,
+                    exercises = exercises,
+                    initialCompletedExercises = initialCompletedExercises,
+                    repsPerExercise = repsPerExercise,
                     targetRepsGoal = targetRepsGoal,
-                    onClose = onClose,
-                    onFinishWorkout = onFinishWorkout
+                    onPartialExit = onPartialExit,
+                    onAutoClaimWorkout = onAutoClaimWorkout
                 )
             }
         }
@@ -205,6 +243,7 @@ private fun CameraPermissionScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 Button(
                     onClick = onRequestPermission,
+                    shape = RoundedCornerShape(4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("grant_camera_permission_button"),
@@ -220,6 +259,7 @@ private fun CameraPermissionScreen(
                 }
                 OutlinedButton(
                     onClick = onDismiss,
+                    shape = RoundedCornerShape(4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("cancel_camera_permission_button"),
@@ -237,9 +277,16 @@ private fun CameraPermissionScreen(
 private fun CameraPoseScannerContent(
     questTitle: String,
     initialExercise: PoseExerciseType,
+    exercises: List<String>,
+    initialCompletedExercises: Int,
+    repsPerExercise: Int,
     targetRepsGoal: Int?,
-    onClose: () -> Unit,
-    onFinishWorkout: (
+    onPartialExit: (
+        completedExercises: Int,
+        totalRepsDetected: Int,
+        elapsedSeconds: Int
+    ) -> Unit,
+    onAutoClaimWorkout: (
         repsDetected: Int,
         elapsedSeconds: Int,
         exerciseType: PoseExerciseType,
@@ -249,17 +296,39 @@ private fun CameraPoseScannerContent(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var selectedExercise by remember { mutableStateOf(initialExercise) }
+    val totalSteps = exercises.size.coerceAtLeast(1)
+    var completedSteps by remember {
+        mutableIntStateOf(initialCompletedExercises.coerceIn(0, totalSteps))
+    }
+    var cumulativeReps by remember { mutableIntStateOf(0) }
+    var autoClaimTriggered by remember { mutableStateOf(false) }
+
+    val activeStepName = exercises.getOrNull(completedSteps) ?: questTitle
+    val stepRepTarget = if (exercises.isNotEmpty()) {
+        repsPerExercise.coerceAtLeast(1)
+    } else {
+        (targetRepsGoal ?: 10).coerceAtLeast(1)
+    }
+
+    var selectedExercise by remember {
+        mutableStateOf(
+            if (exercises.isNotEmpty()) {
+                inferExerciseTypeForStep(activeStepName, initialExercise)
+            } else {
+                initialExercise
+            }
+        )
+    }
     var useFrontCamera by remember { mutableStateOf(true) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var cameraError by remember { mutableStateOf<String?>(null) }
 
-    val repEngine = remember { PoseRepEngine(initialExercise) }
+    val repEngine = remember { PoseRepEngine(selectedExercise) }
     var trackingState by remember {
         mutableStateOf(
             PoseTrackingUiState(
-                exerciseType = initialExercise,
-                formCue = initialExercise.instruction
+                exerciseType = selectedExercise,
+                formCue = selectedExercise.instruction
             )
         )
     }
@@ -270,6 +339,57 @@ private fun CameraPoseScannerContent(
             exerciseType = selectedExercise,
             formCue = selectedExercise.instruction
         )
+    }
+
+    // Advance step automatically when reps for current exercise reach stepRepTarget
+    LaunchedEffect(trackingState.repCount, completedSteps) {
+        if (!autoClaimTriggered && trackingState.repCount >= stepRepTarget) {
+            if (exercises.isNotEmpty()) {
+                if (completedSteps < exercises.size) {
+                    cumulativeReps += trackingState.repCount
+                    val nextCompleted = completedSteps + 1
+                    completedSteps = nextCompleted
+                    repEngine.resetCounts()
+                    val nextType = inferExerciseTypeForStep(
+                        exercises.getOrNull(nextCompleted),
+                        initialExercise
+                    )
+                    selectedExercise = nextType
+                    trackingState = trackingState.copy(
+                        repCount = 0,
+                        exerciseType = nextType,
+                        stageLabel = if (nextCompleted >= exercises.size) {
+                            "ALL EXERCISES VERIFIED"
+                        } else {
+                            "STEP ${nextCompleted + 1}/${exercises.size} ACTIVE"
+                        },
+                        formCue = if (nextCompleted >= exercises.size) {
+                            "Quest cleared! Auto-claiming XP..."
+                        } else {
+                            "Next: ${exercises.getOrNull(nextCompleted).orEmpty()}"
+                        }
+                    )
+                }
+            } else {
+                cumulativeReps = trackingState.repCount
+                completedSteps = 1
+            }
+        }
+    }
+
+    // Auto-claim XP automatically once all exercises are complete (never manual quick-complete)
+    val allExercisesComplete = completedSteps >= totalSteps
+    LaunchedEffect(allExercisesComplete) {
+        if (allExercisesComplete && !autoClaimTriggered) {
+            autoClaimTriggered = true
+            delay(850L)
+            onAutoClaimWorkout(
+                cumulativeReps.coerceAtLeast(trackingState.repCount),
+                elapsedSeconds,
+                selectedExercise,
+                trackingState.formAccuracyPercent.coerceAtLeast(85)
+            )
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -351,27 +471,34 @@ private fun CameraPoseScannerContent(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. REAL-TIME SYSTEM SKELETON WIREFRAME OVERLAY
+        // 2. SHARP SCANNING RETICLE & LASER SWEEP OVERLAY
+        SharpScannerReticleCanvas(
+            bodyDetected = trackingState.bodyDetected,
+            allComplete = allExercisesComplete,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // 3. REAL-TIME SYSTEM SKELETON WIREFRAME OVERLAY
         PoseSkeletonCanvas(
             state = trackingState,
             modifier = Modifier.fillMaxSize()
         )
 
-        // 3. TOP & BOTTOM SCRIM FOR LEGIBILITY
+        // 4. TOP & BOTTOM SCRIM FOR CRISP HUD CONTRAST
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to SystemObsidian.copy(alpha = 0.78f),
-                        0.22f to Color.Transparent,
-                        0.62f to Color.Transparent,
-                        1.0f to SystemObsidian.copy(alpha = 0.90f)
+                        0.0f to SystemObsidian.copy(alpha = 0.84f),
+                        0.24f to Color.Transparent,
+                        0.60f to Color.Transparent,
+                        1.0f to SystemObsidian.copy(alpha = 0.94f)
                     )
                 )
         )
 
-        // 4. HUD CONTROLS OVERLAY
+        // 5. SHARP HUD CONTROLS OVERLAY
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -379,7 +506,7 @@ private fun CameraPoseScannerContent(
                 .padding(14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // TOP HEADER + EXERCISE MODE CHIPS
+            // TOP HEADER + EXERCISE STEP + MODE CHIPS
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -388,9 +515,9 @@ private fun CameraPoseScannerContent(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "[ ${stringResource(R.string.pose_tracker_title)} ]",
+                            text = "[ ${stringResource(R.string.pose_tracker_title)} // ACTIVE ]",
                             style = MaterialTheme.typography.labelLarge,
-                            color = SystemCyan,
+                            color = if (allExercisesComplete) QuestEmerald else SystemCyan,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -411,13 +538,71 @@ private fun CameraPoseScannerContent(
                             )
                         }
                         IconButton(
-                            onClick = onClose,
+                            onClick = {
+                                onPartialExit(
+                                    completedSteps,
+                                    cumulativeReps + trackingState.repCount,
+                                    elapsedSeconds
+                                )
+                            },
                             modifier = Modifier.testTag("close_pose_scanner_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Close live camera",
+                                contentDescription = "Save progress & close camera",
                                 tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                // CURRENT EXERCISE STEP BANNER
+                if (exercises.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(4.dp),
+                        color = SystemPanelElevated.copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, if (allExercisesComplete) QuestEmerald else SystemCyan)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (allExercisesComplete) {
+                                        "ALL ${exercises.size}/${exercises.size} EXERCISES COMPLETE"
+                                    } else {
+                                        "EXERCISE ${completedSteps + 1}/${exercises.size}: $activeStepName"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (allExercisesComplete) QuestEmerald else RankGold,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${trackingState.repCount}/$stepRepTarget",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = SystemCyan
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = {
+                                    if (allExercisesComplete) {
+                                        1f
+                                    } else {
+                                        ((completedSteps.toFloat() + (trackingState.repCount.toFloat() / stepRepTarget.toFloat()).coerceIn(0f, 1f)) /
+                                            exercises.size.toFloat()).coerceIn(0f, 1f)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp),
+                                color = if (allExercisesComplete) QuestEmerald else SystemCyan,
+                                trackColor = SystemObsidian
                             )
                         }
                     }
@@ -432,6 +617,7 @@ private fun CameraPoseScannerContent(
                         FilterChip(
                             selected = isSelected,
                             onClick = { selectedExercise = mode },
+                            shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.testTag("pose_mode_${mode.name.lowercase()}"),
                             label = {
                                 Text(
@@ -456,9 +642,9 @@ private fun CameraPoseScannerContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = PenaltyCrimson.copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, PenaltyCrimson)
+                    shape = RoundedCornerShape(4.dp),
+                    color = PenaltyCrimson.copy(alpha = 0.22f),
+                    border = BorderStroke(1.5.dp, PenaltyCrimson)
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
@@ -475,14 +661,16 @@ private fun CameraPoseScannerContent(
                 }
             }
 
-            // BOTTOM TELEMETRY & VERIFY ACTIONS
+            // BOTTOM TELEMETRY & AUTO-CLAIM LOCKED STATUS
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = SystemPanelElevated.copy(alpha = 0.90f),
+                shape = RoundedCornerShape(4.dp),
+                color = SystemPanelElevated.copy(alpha = 0.92f),
                 border = BorderStroke(
-                    1.dp,
-                    if (trackingState.bodyDetected) QuestEmerald.copy(alpha = 0.7f) else SystemCyan.copy(alpha = 0.55f)
+                    1.5.dp,
+                    if (allExercisesComplete) QuestEmerald
+                    else if (trackingState.bodyDetected) QuestEmerald.copy(alpha = 0.75f)
+                    else SystemCyan.copy(alpha = 0.65f)
                 )
             ) {
                 Column(
@@ -496,14 +684,14 @@ private fun CameraPoseScannerContent(
                     ) {
                         Column {
                             Text(
-                                text = if (targetRepsGoal != null) "VERIFIED REPS (GOAL $targetRepsGoal)" else "VERIFIED REPS",
+                                text = "STEP REPS (${trackingState.repCount}/$stepRepTarget)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SystemCyan
                             )
                             Text(
-                                text = "${trackingState.repCount}",
+                                text = "${cumulativeReps + trackingState.repCount}",
                                 style = MaterialTheme.typography.displaySmall,
-                                color = if (targetRepsGoal != null && trackingState.repCount >= targetRepsGoal) QuestEmerald else RankGold,
+                                color = if (allExercisesComplete) QuestEmerald else RankGold,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -560,8 +748,9 @@ private fun CameraPoseScannerContent(
                                 repEngine.resetCounts()
                                 trackingState = trackingState.copy(repCount = 0, formAccuracyPercent = 0)
                             },
+                            shape = RoundedCornerShape(4.dp),
                             modifier = Modifier
-                                .weight(0.9f)
+                                .weight(0.85f)
                                 .testTag("reset_pose_reps_button"),
                             border = BorderStroke(1.dp, HudBorder)
                         ) {
@@ -569,39 +758,115 @@ private fun CameraPoseScannerContent(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Reset")
                         }
-                        Button(
-                            onClick = {
-                                onFinishWorkout(
-                                    trackingState.repCount,
-                                    elapsedSeconds,
-                                    selectedExercise,
-                                    trackingState.formAccuracyPercent
-                                )
-                            },
+                        // NON-CLICKABLE AUTO-CLAIM STATUS INDICATOR
+                        Surface(
                             modifier = Modifier
-                                .weight(1.5f)
-                                .testTag("finish_pose_workout_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = QuestEmerald,
-                                contentColor = SystemObsidian
+                                .weight(1.65f)
+                                .height(48.dp)
+                                .testTag("auto_claim_status_badge"),
+                            shape = RoundedCornerShape(4.dp),
+                            color = if (allExercisesComplete) {
+                                QuestEmerald.copy(alpha = 0.24f)
+                            } else {
+                                SystemObsidian.copy(alpha = 0.8f)
+                            },
+                            border = BorderStroke(
+                                1.5.dp,
+                                if (allExercisesComplete) QuestEmerald else RankGold.copy(alpha = 0.65f)
                             )
                         ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            val goalMet = targetRepsGoal != null && trackingState.repCount >= targetRepsGoal
-                            Text(
-                                text = if (goalMet) {
-                                    "Claim Verified (${trackingState.repCount} Reps)"
-                                } else {
-                                    "Finish & Log (${trackingState.repCount} Reps)"
-                                },
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (allExercisesComplete) Icons.Default.AutoAwesome else Icons.Default.Lock,
+                                    contentDescription = null,
+                                    tint = if (allExercisesComplete) QuestEmerald else RankGold,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (allExercisesComplete) {
+                                        "AUTO-CLAIMING XP..."
+                                    } else {
+                                        "AUTO XP AFTER ALL ($completedSteps/$totalSteps)"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (allExercisesComplete) QuestEmerald else RankGold,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SharpScannerReticleCanvas(
+    bodyDetected: Boolean,
+    allComplete: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "scanner_beam")
+    val beamProgress by transition.animateFloat(
+        initialValue = 0.16f,
+        targetValue = 0.80f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "beam_y"
+    )
+
+    Canvas(modifier = modifier) {
+        val color = when {
+            allComplete -> QuestEmerald
+            bodyDetected -> QuestEmerald.copy(alpha = 0.9f)
+            else -> SystemCyan
+        }
+
+        val left = size.width * 0.08f
+        val right = size.width * 0.92f
+        val top = size.height * 0.16f
+        val bottom = size.height * 0.80f
+        val bracketLen = size.width * 0.09f
+        val strokePx = 6f
+
+        // Sharp HUD Corner Brackets (Top-Left, Top-Right, Bottom-Left, Bottom-Right)
+        // Top-Left
+        drawLine(color, Offset(left, top), Offset(left + bracketLen, top), strokePx)
+        drawLine(color, Offset(left, top), Offset(left, top + bracketLen), strokePx)
+        // Top-Right
+        drawLine(color, Offset(right, top), Offset(right - bracketLen, top), strokePx)
+        drawLine(color, Offset(right, top), Offset(right, top + bracketLen), strokePx)
+        // Bottom-Left
+        drawLine(color, Offset(left, bottom), Offset(left + bracketLen, bottom), strokePx)
+        drawLine(color, Offset(left, bottom), Offset(left, bottom - bracketLen), strokePx)
+        // Bottom-Right
+        drawLine(color, Offset(right, bottom), Offset(right - bracketLen, bottom), strokePx)
+        drawLine(color, Offset(right, bottom), Offset(right, bottom - bracketLen), strokePx)
+
+        // Subtle animated scanning laser beam
+        val beamY = size.height * beamProgress
+        drawLine(
+            brush = Brush.horizontalGradient(
+                0.0f to Color.Transparent,
+                0.2f to color.copy(alpha = 0.55f),
+                0.5f to color.copy(alpha = 0.95f),
+                0.8f to color.copy(alpha = 0.55f),
+                1.0f to Color.Transparent
+            ),
+            start = Offset(left, beamY),
+            end = Offset(right, beamY),
+            strokeWidth = 4f
+        )
     }
 }
 
@@ -627,7 +892,6 @@ private fun PoseSkeletonCanvas(
             val p1 = Offset(start.nx * size.width, start.ny * size.height)
             val p2 = Offset(end.nx * size.width, end.ny * size.height)
 
-            // Outer holographic glow
             drawLine(
                 color = boneColor.copy(alpha = 0.28f),
                 start = p1,
@@ -635,7 +899,6 @@ private fun PoseSkeletonCanvas(
                 strokeWidth = 14f,
                 cap = StrokeCap.Round
             )
-            // Core bone vector
             drawLine(
                 color = boneColor,
                 start = p1,
